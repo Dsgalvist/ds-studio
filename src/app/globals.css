@@ -1,22 +1,33 @@
+
 @import "tailwindcss";
+
+/* Dark mode controlado mediante la clase .dark */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ========================================
+   D/S STUDIO — GLOBAL THEME
+======================================== */
 
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  color-scheme: light;
+}
+
+:root.dark {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
@@ -25,20 +36,32 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* ========================================
+   SCROLL BEHAVIOR
+======================================== */
+
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;
   }
 }
 
+/* ========================================
+   TEXT SELECTION
+======================================== */
+
 ::selection {
   background: #c2cce0;
   color: #050608;
 }
 
+/* ========================================
+   D/S STUDIO — LIQUID ANIMATIONS
+======================================== */
 
 @keyframes ds-liquid-drift {
-  0%, 100% {
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
 
@@ -48,7 +71,8 @@ body {
 }
 
 @keyframes ds-liquid-drift-reverse {
-  0%, 100% {
+  0%,
+  100% {
     transform: translate3d(0, 0, 0);
   }
 
@@ -74,8 +98,9 @@ body {
   }
 }
 
-
-/* D/S Studio — movimiento cinematográfico móvil */
+/* ========================================
+   D/S STUDIO — CINEMATIC MOBILE MOTION
+======================================== */
 
 @keyframes heroMobilePan {
   0%,

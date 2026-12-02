@@ -1,3 +1,4 @@
+import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 import { defaultLocale, isLocale, type Locale } from "./src/shared/i18n/config";
 
@@ -6,9 +7,7 @@ const COOKIE_NAME = "ds-locale";
 function detectLocale(request: NextRequest): Locale {
   const saved = request.cookies.get(COOKIE_NAME)?.value;
 
-  if (saved && isLocale(saved)) {
-    return saved;
-  }
+  if (saved && isLocale(saved)) return saved;
 
   const languages = request.headers.get("accept-language") ?? "";
 
@@ -29,37 +28,55 @@ function detectLocale(request: NextRequest): Locale {
 
   for (const preference of preferences) {
     const base = preference.language.split("-")[0];
-
-    if (isLocale(base)) {
-      return base;
-    }
+    if (isLocale(base)) return base;
   }
 
   return defaultLocale;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-
   const segments = pathname.split("/").filter(Boolean);
   const firstSegment = segments[0];
 
-  // Las rutas privadas se configurarán por separado.
-  if (firstSegment === "portal" || firstSegment === "admin") {
-    return NextResponse.next();
+  if (!firstSegment || !isLocale(firstSegment)) {
+    const locale = detectLocale(request);
+    const url = request.nextUrl.clone();
+
+    url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
+
+    return NextResponse.redirect(url);
   }
 
-  // Una URL con idioma explícito siempre se respeta.
-  if (firstSegment && isLocale(firstSegment)) {
-    return NextResponse.next();
-  }
+  let response = NextResponse.next({ request });
 
-  const locale = detectLocale(request);
-  const url = request.nextUrl.clone();
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => {
+            request.cookies.set(name, value);
+          });
 
-  url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
+          response = NextResponse.next({ request });
 
-  return NextResponse.redirect(url);
+          cookiesToSet.forEach(({ name, value, options }) => {
+            response.cookies.set(name, value, options);
+          });
+        },
+      },
+    },
+  );
+
+  // Actualiza y valida la sesión de Supabase.
+  await supabase.auth.getUser();
+
+  return response;
 }
 
 export const config = {

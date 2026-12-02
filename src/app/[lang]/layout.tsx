@@ -2,6 +2,9 @@
 import { Suspense, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 
+// Disable Instant UI validation for this dynamic locale segment.
+export const instant = false;
+
 type Props = {
   children: ReactNode;
   params: Promise<{
