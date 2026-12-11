@@ -54,8 +54,10 @@ export default function Navbar({
     : "Contact via WhatsApp";
 
   const portalTitle = isSpanish
-    ? "Portal de clientes — Próximamente"
-    : "Client portal — Coming soon";
+    ? "Acceder al portal de clientes"
+    : "Access the client portal";
+
+  const portalHref = `/${locale}/portal/login`;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -175,18 +177,21 @@ export default function Navbar({
           {/* LANGUAGE SWITCHER */}
           <LanguageSwitcher locale={locale} />
 
-          {/* CLIENT PORTAL — COMING SOON */}
-          <span
+          {/* CLIENT PORTAL — DESKTOP */}
+          <Link
+            href={portalHref}
+            prefetch={false}
+            onClick={() => setMenuOpen(false)}
             aria-label={portalTitle}
             title={portalTitle}
-            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/50 px-4 py-3 text-[9px] font-semibold uppercase tracking-[0.12em] text-white/75 xl:px-5"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/50 px-4 py-3 text-[9px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-colors duration-300 hover:border-white hover:bg-white/10 hover:text-white xl:px-5"
           >
             <UserRound size={14} strokeWidth={1.7} />
 
             {content.portal}
 
             <ArrowUpRight size={12} />
-          </span>
+          </Link>
         </div>
 
         {/* RESPONSIVE ACTIONS */}
@@ -203,11 +208,14 @@ export default function Navbar({
             <WhatsAppIcon size={20} />
           </a>
 
-          {/* CLIENT PORTAL */}
-          <span
+          {/* CLIENT PORTAL — MOBILE */}
+          <Link
+            href={portalHref}
+            prefetch={false}
+            onClick={() => setMenuOpen(false)}
             aria-label={portalTitle}
             title={portalTitle}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-white/35 px-2 text-white/85 min-[390px]:px-3 sm:h-10"
+            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-white/35 px-2 text-white/85 transition-colors duration-300 hover:border-white hover:bg-white/10 hover:text-white min-[390px]:px-3 sm:h-10"
           >
             <UserRound
               size={15}
@@ -217,7 +225,7 @@ export default function Navbar({
             <span className="text-[9px] font-semibold uppercase tracking-[0.08em]">
               Portal
             </span>
-          </span>
+          </Link>
 
           {/* LANGUAGE SWITCHER */}
           <div className="flex shrink-0 items-center">
