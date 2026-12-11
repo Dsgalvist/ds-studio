@@ -40,3 +40,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Supabase
+/supabase/.temp/
+
+# Software Ideas Modeler
+*.simp.bak
+*.simp.user
+
+# Database backups
+/backups/
