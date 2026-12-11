@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -10,6 +9,7 @@ import {
   resumeTimeSession,
   saveTimeSession,
   addManualTimeEntry,
+  updateTimeEntry,
   type TimeSession,
 } from "@/app/[lang]/portal/projects/[id]/hours/actions";
 
@@ -131,6 +131,72 @@ export default function HoursView({
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editHours, setEditHours] = useState("0");
+  const [editMinutes, setEditMinutes] = useState("0");
+  const [editSeconds, setEditSeconds] = useState("0");
+  const [editDate, setEditDate] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editMessage, setEditMessage] = useState<string | null>(null);
+
+  type Confirmation = { kind: "manual" | "edit" | "timer"; task: string; seconds: number; previous?: Entry; date?: string; description?: string; commit: () => Promise<void> };
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const confirmLock = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (confirmation && dialog && !dialog.open) dialog.showModal();
+    if (!confirmation && dialog?.open) dialog.close();
+  }, [confirmation]);
+
+  async function confirmSave() {
+    if (!confirmation || confirmLock.current) return;
+    confirmLock.current = true;
+    setConfirmBusy(true);
+    try { await confirmation.commit(); }
+    finally { setConfirmation(null); setConfirmBusy(false); confirmLock.current = false; }
+  }
+
+  function openEdit(entry: Entry) {
+    const seconds = Math.round(entry.hours * 3600);
+    setEditing(entry.id);
+    setEditHours(String(Math.floor(seconds / 3600)));
+    setEditMinutes(String(Math.floor(seconds % 3600 / 60)));
+    setEditSeconds(String(seconds % 60));
+    setEditDate(entry.workedOn);
+    setEditDescription(entry.description ?? "");
+    setEditError(null);
+    setEditMessage(null);
+  }
+
+  async function saveEdit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing || editBusy || data.loadError) return;
+    const seconds = Number(editHours) * 3600 + Number(editMinutes) * 60 + Number(editSeconds);
+    const previous = data.entries.find(entry => entry.id === editing);
+    if (!previous || previous.userId !== data.userId || !Number.isSafeInteger(seconds) || seconds <= 0) {
+      setEditError(es ? "Duración inválida." : "Invalid duration."); return;
+    }
+    setConfirmation({ kind: "edit", task: data.tasks.find(t => t.id === previous.taskId)?.title ?? (es ? "Registro de trabajo" : "Work entry"), seconds, previous, date: editDate, description: editDescription.trim(), commit: async () => {
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      const result = await updateTimeEntry(data.projectId, editing, seconds, editDate, editDescription);
+      if (!result.ok) throw new Error(result.error);
+      setEditing(null);
+      setEditMessage(es ? "Registro actualizado correctamente." : "Time entry updated successfully.");
+      router.refresh();
+    } catch {
+      setEditError(es ? "No se pudo actualizar el registro. Comprueba la duración y la fecha." : "Unable to update the entry. Check the duration and date.");
+    } finally {
+      setEditBusy(false);
+    }
+    }});
+  }
 
   useEffect(() => {
     setSession(data.activeSession);
@@ -352,6 +418,34 @@ export default function HoursView({
     }
   }
 
+  async function requestTimerSave() {
+    if (busy || confirmLock.current || !session || !activeInThisProject || data.loadError) return;
+    confirmLock.current = true;
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      let paused = session;
+      if (session.status === "running") {
+        const result = await pauseTimeSession(data.projectId, session.id);
+        if (!result.ok) throw new Error(result.error);
+        paused = result.session;
+        setSession(paused);
+      }
+      if (paused.status !== "paused" || paused.accumulatedSeconds <= 0) throw new Error(es ? "No hay tiempo válido para guardar." : "No valid time to save.");
+      const frozen = paused;
+      setConfirmation({ kind: "timer", task: data.tasks.find(t => t.id === frozen.taskId)?.title ?? (es ? "Tarea" : "Task"), seconds: frozen.accumulatedSeconds, commit: async () => {
+        setBusy(true);
+        try {
+          const result = await saveTimeSession(data.projectId, frozen.id);
+          if (!result.ok) throw new Error(result.error);
+          setSession(null); setSelectedTaskId("");
+          setMessage(es ? "Tiempo guardado correctamente." : "Time saved successfully.");
+        } catch (err) { setError(err instanceof Error ? err.message : (es ? "No se pudo guardar." : "Unable to save.")); }
+        finally { setBusy(false); router.refresh(); }
+      }});
+    } catch (err) { setError(err instanceof Error ? err.message : (es ? "No se pudo pausar." : "Unable to pause.")); router.refresh(); }
+    finally { setBusy(false); confirmLock.current = false; }
+  }
+
   async function saveManualEntry(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (manualBusy || data.loadError) return;
@@ -392,6 +486,7 @@ export default function HoursView({
       return;
     }
 
+    setConfirmation({ kind: "manual", task: availableTasks.find(t => t.id === manualTaskId)?.title ?? "", seconds: Math.round(hours * 3600), date: manualDate, description: manualDescription.trim(), commit: async () => {
     setManualBusy(true);
     try {
       const result = await addManualTimeEntry(
@@ -412,6 +507,7 @@ export default function HoursView({
     } finally {
       setManualBusy(false);
     }
+    }});
   }
 
   return (
@@ -664,7 +760,7 @@ export default function HoursView({
             {activeInThisProject && (
               <button
                 type="button"
-                onClick={() => runAction("save")}
+                onClick={requestTimerSave}
                 disabled={busy || elapsed < 1}
                 className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5"
               >
@@ -846,6 +942,7 @@ export default function HoursView({
                 disabled={manualBusy}
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 disabled:opacity-60 dark:border-white/10 dark:bg-[#0B1018] dark:text-white"
               />
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{es ? "Horas decimales: 0.25 = 15 min, 0.50 = 30 min, 0.75 = 45 min." : "Decimal hours: 0.25 = 15 min, 0.50 = 30 min, 0.75 = 45 min."}</p>
             </div>
           </div>
 
@@ -894,6 +991,7 @@ export default function HoursView({
             : "Records saved in Supabase."}
         </p>
 
+        {editMessage && <p role="status" className="mt-4 text-sm text-emerald-600 dark:text-emerald-300">{editMessage}</p>}
         <div className="mt-6 space-y-3">
           {entries.map((entry) => {
             const member = memberStats.find(
@@ -926,9 +1024,39 @@ export default function HoursView({
                   </p>
                 </div>
 
-                <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
-                  {formatHours(entry.hours)} h
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-white">{formatDuration(Math.round(entry.hours * 3600))}</span>
+                  {entry.userId === data.userId && session?.id !== entry.id && (
+                    <button type="button" disabled={editBusy || !!data.loadError} onClick={() => openEdit(entry)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-blue-600 disabled:opacity-40 dark:border-white/10 dark:text-blue-300">{es ? "Editar" : "Edit"}</button>
+                  )}
+                </div>
+                {editing === entry.id && (
+                  <form onSubmit={saveEdit} className="w-full space-y-4 border-t border-slate-200 pt-4 dark:border-white/10">
+                    <div className="grid grid-cols-3 gap-3">
+                      {[
+                        { label: es ? "Horas" : "Hours", value: editHours, set: setEditHours, max: undefined },
+                        { label: es ? "Minutos" : "Minutes", value: editMinutes, set: setEditMinutes, max: 59 },
+                        { label: es ? "Segundos" : "Seconds", value: editSeconds, set: setEditSeconds, max: 59 },
+                      ].map((field) => (
+                        <label key={field.label} className="block text-sm text-slate-700 dark:text-slate-300">
+                          {field.label}
+                          <input type="number" min={0} max={field.max} step={1} required disabled={editBusy} value={field.value} onChange={(e) => field.set(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#0B1018] dark:text-white" />
+                        </label>
+                      ))}
+                    </div>
+                    <label className="block text-sm text-slate-700 dark:text-slate-300">{es ? "Fecha de trabajo" : "Work date"}
+                      <input type="date" required disabled={editBusy} value={editDate} onChange={(e) => setEditDate(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#0B1018] dark:text-white" />
+                    </label>
+                    <label className="block text-sm text-slate-700 dark:text-slate-300">{es ? "Descripción" : "Description"}
+                      <textarea rows={3} maxLength={500} disabled={editBusy} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#0B1018] dark:text-white" />
+                    </label>
+                    {editError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{editError}</p>}
+                    <div className="flex flex-wrap justify-end gap-3">
+                      <button type="button" disabled={editBusy} onClick={() => setEditing(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm dark:border-white/10">{es ? "Cancelar" : "Cancel"}</button>
+                      <button type="submit" disabled={editBusy} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{editBusy ? (es ? "Guardando..." : "Saving...") : (es ? "Guardar cambios" : "Save changes")}</button>
+                    </div>
+                  </form>
+                )}
               </div>
             );
           })}
@@ -942,6 +1070,29 @@ export default function HoursView({
           )}
         </div>
       </section>
+      <dialog ref={dialogRef} aria-labelledby="hours-confirm-title" onCancel={event => { event.preventDefault(); if (!confirmLock.current) setConfirmation(null); }} className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[24px] border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-black/60 dark:border-white/10 dark:bg-[#111820] dark:text-white">
+        {confirmation && <div className="space-y-4">
+          <h2 id="hours-confirm-title" className="text-xl font-semibold">{confirmation.kind === "edit" ? (es ? "Confirmar modificación de horas" : "Confirm time changes") : (es ? "Confirmar registro de horas" : "Confirm time entry")}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{es ? "¿Estás seguro de guardar este tiempo?" : "Are you sure you want to save this time?"}</p>
+          <div className="space-y-3 rounded-2xl bg-slate-50 p-4 dark:bg-[#0B1018]">
+            <p className="text-xs text-slate-500">{es ? "Proyecto" : "Project"}</p><p className="font-semibold break-words">{data.projectName}</p>
+            <p className="text-xs text-slate-500">{es ? "Tarea" : "Task"}</p><p className="font-semibold break-words">{confirmation.task}</p>
+            <div className="flex flex-wrap gap-4 border-t border-slate-200 pt-3 dark:border-white/10">
+              {confirmation.previous && <div className="flex-1"><p className="text-xs text-slate-500">{es ? "Tiempo anterior" : "Previous time"}</p><p className="font-mono text-xl">{formatDuration(Math.round(confirmation.previous.hours * 3600))}</p></div>}
+              <div className="flex-1"><p className="text-xs text-slate-500">{confirmation.previous ? (es ? "Nuevo tiempo" : "New time") : (es ? "Tiempo a guardar" : "Time to save")}</p><p className="font-mono text-xl font-semibold text-blue-600 dark:text-blue-300">{formatDuration(confirmation.seconds)}</p></div>
+            </div>
+            {confirmation.previous && <p className="text-sm">{es ? "Diferencia" : "Difference"}: {confirmation.seconds >= Math.round(confirmation.previous.hours * 3600) ? "+" : "−"}{formatDuration(Math.abs(confirmation.seconds - Math.round(confirmation.previous.hours * 3600)))}</p>}
+            {confirmation.date && <p className="text-sm">{es ? "Fecha" : "Date"}: {confirmation.previous && confirmation.previous.workedOn !== confirmation.date ? `${confirmation.previous.workedOn} → ` : ""}{confirmation.date}</p>}
+            {confirmation.previous && (confirmation.previous.description ?? "") !== confirmation.description && <p className="text-sm break-words">{es ? "Descripción anterior" : "Previous description"}: {confirmation.previous.description || "—"}</p>}
+            {confirmation.description !== undefined && <p className="text-sm break-words">{es ? "Descripción" : "Description"}: {confirmation.description || "—"}</p>}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{confirmation.kind === "timer" ? (es ? "El cronómetro está pausado. Si cancelas, podrás reanudarlo sin perder tiempo." : "The timer is paused. If you cancel, you can resume without losing time.") : (es ? "Al confirmar se actualizarán las horas del proyecto." : "Confirming will update the project hours.")}</p>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" autoFocus disabled={confirmBusy} onClick={() => setConfirmation(null)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm dark:border-white/10 disabled:opacity-40">{es ? "Cancelar" : "Cancel"}</button>
+            <button type="button" disabled={confirmBusy} onClick={confirmSave} className="rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">{confirmBusy ? (es ? "Guardando..." : "Saving...") : confirmation.kind === "edit" ? (es ? "Confirmar cambios" : "Confirm changes") : (es ? "Confirmar y guardar" : "Confirm and save")}</button>
+          </div>
+        </div>}
+      </dialog>
     </div>
   );
 }

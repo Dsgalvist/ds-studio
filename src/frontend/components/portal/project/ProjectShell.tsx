@@ -1,21 +1,22 @@
-
-"use client";
+﻿"use client";
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { LayoutDashboard, ListTodo, PackageCheck, CalendarDays, Users, Wallet, ShieldCheck, Clock, ArrowLeft, Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import NotificationBell, {
   type Notification,
 } from "@/frontend/components/portal/NotificationBell";
 import ThemeToggle from "@/frontend/components/portal/ThemeToggle";
-import { logout } from "@/backend/auth/actions";
+import SignOutButton from "@/frontend/components/portal/SignOutButton";
 
 type Props = {
   lang: string;
   projectId: string;
   projectName: string;
   name: string;
+  avatarUrl?: string | null;
   isAdmin: boolean;
   canManage: boolean;
   notifications?: Notification[];
@@ -29,56 +30,56 @@ const sections = [
     path: "",
     es: "Resumen",
     en: "Overview",
-    icon: "▦",
+    icon: LayoutDashboard,
   },
   {
     id: "tasks",
     path: "tasks",
     es: "Tareas",
     en: "Tasks",
-    icon: "☑",
+    icon: ListTodo,
   },
   {
-    id: "contracts",
-    path: "contracts",
-    es: "Contratos",
-    en: "Contracts",
-    icon: "▤",
+    id: "deliveries",
+    path: "deliveries",
+    es: "Entregas",
+    en: "Deliveries",
+    icon: PackageCheck,
   },
   {
     id: "meetings",
     path: "meetings",
     es: "Reuniones",
     en: "Meetings",
-    icon: "▣",
+    icon: CalendarDays,
   },
   {
     id: "members",
     path: "members",
     es: "Miembros",
     en: "Members",
-    icon: "♙",
+    icon: Users,
   },
   {
     id: "payments",
     path: "payments",
     es: "Pagos",
     en: "Payments",
-    icon: "↗",
+    icon: Wallet,
   },
   {
     id: "access",
     path: "access",
     es: "Acceso",
     en: "Access",
-    icon: "◇",
+    icon: ShieldCheck,
   },
   {
     id: "hours",
     path: "hours",
     es: "Horas",
     en: "Hours",
-    icon: "◷",
+    icon: Clock,
   },
 ];
 
@@ -89,6 +90,7 @@ export default function ProjectShell({
   projectId,
   projectName,
   name,
+  avatarUrl,
   isAdmin,
   canManage,
   notifications = [],
@@ -100,7 +102,8 @@ export default function ProjectShell({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const basePath = `/${lang}/portal/projects/${projectId}`;
-  const dashboardPath = `/${lang}/portal/dashboard`;
+  const dashboardPath = `/${lang}/portal/${isAdmin ? "admin" : "client"}/dashboard${isAdmin ? "" : "?select=1"}`;
+  const profilePath = `/${lang}/portal/profile`;
 
   const visibleSections = sections.filter((section) => {
     if (section.id === "access") return canManage;
@@ -160,7 +163,7 @@ export default function ProjectShell({
         aria-current={active ? "page" : undefined}
         title={es ? section.es : section.en}
         className={[
-          "flex min-h-11 items-center gap-3 rounded-xl px-3",
+          "flex min-h-12 items-center gap-3 rounded-xl px-3",
           "text-sm font-medium transition-colors",
           mobile
             ? "flex-col justify-center gap-1 px-1 text-[10px]"
@@ -174,7 +177,7 @@ export default function ProjectShell({
           className="w-5 shrink-0 text-center text-lg leading-none"
           aria-hidden="true"
         >
-          {section.icon}
+          <section.icon size={20} />
         </span>
 
         <span className="truncate">
@@ -184,41 +187,12 @@ export default function ProjectShell({
     );
   }
 
-  const signOut = (
-    <form action={logout}>
-      <input
-        type="hidden"
-        name="locale"
-        value={lang}
-      />
-
-      <button
-        type="submit"
-        className={[
-          "flex min-h-11 w-full items-center gap-3",
-          "rounded-xl px-3 text-sm font-medium",
-          "transition-colors",
-          normalLinkClass,
-        ].join(" ")}
-      >
-        <span
-          className="w-5 shrink-0 text-center text-lg"
-          aria-hidden="true"
-        >
-          ⇥
-        </span>
-
-        <span>
-          {es ? "Cerrar sesión" : "Sign out"}
-        </span>
-      </button>
-    </form>
-  );
+  const signOut = <SignOutButton lang={lang} />;
 
   return (
     <div className="flex min-h-dvh min-w-0 bg-[#F3F5F7] text-[#171B24] dark:bg-[#0B1018] dark:text-[#F4F7FB]">
       {/* DESKTOP SIDEBAR - UNCHANGED */}
-      <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-white px-3 py-5 dark:border-white/10 dark:bg-[#151E2B] md:flex lg:w-[250px] lg:px-4">
+      <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col overflow-y-auto overscroll-contain [scrollbar-width:thin] border-r border-slate-200 bg-white px-3 py-3 dark:border-white/10 dark:bg-[#151E2B] md:flex lg:w-[250px] lg:px-4">
         <div className="shrink-0">
           <Link
             href={dashboardPath}
@@ -230,7 +204,7 @@ export default function ProjectShell({
             </span>
           </Link>
 
-          <div className="mt-5 hidden min-w-0 px-2 lg:block">
+          <div className="mt-3 hidden min-w-0 px-2 lg:block">
             <p className="truncate text-xs font-semibold">
               {projectName}
             </p>
@@ -246,12 +220,12 @@ export default function ProjectShell({
               ? "Navegación del proyecto"
               : "Project navigation"
           }
-          className="mt-7 min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2 [scrollbar-width:thin]"
+          className="mt-4 flex flex-1 shrink-0 flex-col gap-1 pb-2"
         >
           {visibleSections.map((section) => (
             <div
               key={section.id}
-              className="[&>a]:justify-center lg:[&>a]:justify-start [&>a>span:last-child]:hidden lg:[&>a>span:last-child]:inline"
+              className="flex flex-1 [&>a]:w-full [&>a]:justify-center lg:[&>a]:justify-start [&>a>span:last-child]:hidden lg:[&>a>span:last-child]:inline"
             >
               <NavigationLink section={section} />
             </div>
@@ -267,7 +241,7 @@ export default function ProjectShell({
                 : "Back to dashboard"
             }
             className={[
-              "flex min-h-11 w-full items-center gap-3",
+              "flex min-h-12 w-full items-center gap-3",
               "rounded-xl px-3 text-sm font-medium",
               "transition-colors",
               "justify-center lg:justify-start",
@@ -278,7 +252,7 @@ export default function ProjectShell({
               className="w-5 shrink-0 text-center text-lg leading-none"
               aria-hidden="true"
             >
-              ←
+              <ArrowLeft size={20} />
             </span>
             <span className="hidden truncate lg:inline">
               {es
@@ -288,12 +262,13 @@ export default function ProjectShell({
           </Link>
         </div>
 
-        <div className="mt-3 shrink-0 space-y-3 border-t border-slate-200 pt-4 dark:border-white/10">
+        <div className="mt-2 shrink-0 space-y-1 border-t border-slate-200 pt-2 dark:border-white/10">
           {showNotifications && (
             <div className="flex justify-center lg:justify-start">
               <NotificationBell
                 lang={lang}
                 notifications={notifications}
+                projectId={projectId}
               />
             </div>
           )}
@@ -305,18 +280,11 @@ export default function ProjectShell({
             </span>
           </div>
 
-          <div className="flex items-center justify-center gap-2 lg:justify-start">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-              {initials}
-            </span>
-            <span className="hidden truncate text-xs font-semibold lg:inline">
-              {name}
-            </span>
-          </div>
-
-          <div className="hidden lg:block">
-            {signOut}
-          </div>
+          <Link href={profilePath} title={es ? "Mi perfil" : "My profile"} className="flex min-h-14 w-full items-center justify-center gap-3 rounded-xl px-2 hover:bg-slate-100 dark:hover:bg-white/10 lg:justify-start">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">{avatarUrl ? <img src={avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" /> : initials}</span>
+            <span className="hidden min-w-0 lg:block"><span className="block truncate text-sm font-semibold">{name}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{es ? "Mi perfil" : "My profile"}</span></span>
+          </Link>
+          {signOut}
         </div>
       </aside>
 
@@ -350,7 +318,7 @@ export default function ProjectShell({
               }
               className="flex h-10 w-10 items-center justify-center rounded-xl text-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
             >
-              ←
+              <ArrowLeft size={20} />
             </Link>
 
             {/* NOTIFICATIONS */}
@@ -358,6 +326,7 @@ export default function ProjectShell({
               <NotificationBell
                 lang={lang}
                 notifications={notifications}
+                projectId={projectId}
               />
             )}
 
@@ -365,24 +334,7 @@ export default function ProjectShell({
             <ThemeToggle lang={lang} />
 
             {/* SIGN OUT VISIBLE */}
-            <form action={logout}>
-              <input
-                type="hidden"
-                name="locale"
-                value={lang}
-              />
-
-              <button
-                type="submit"
-                title={es ? "Cerrar sesión" : "Sign out"}
-                aria-label={
-                  es ? "Cerrar sesión" : "Sign out"
-                }
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
-              >
-                ⇥
-              </button>
-            </form>
+            <SignOutButton lang={lang} compact />
           </div>
         </header>
 
@@ -437,7 +389,7 @@ export default function ProjectShell({
             }
             aria-expanded={menuOpen}
             className={[
-              "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-[10px]",
+              "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-[10px]",
               mobileMoreSections.some(
                 (section) => section.id === activeSection.id,
               )
@@ -445,7 +397,7 @@ export default function ProjectShell({
                 : "text-slate-600 dark:text-slate-300",
             ].join(" ")}
           >
-            <span className="text-lg">☰</span>
+            <span className="text-lg"><Menu size={20} /></span>
             {es ? "Más" : "More"}
           </button>
         )}
@@ -484,7 +436,7 @@ export default function ProjectShell({
                   es ? "Cerrar menú" : "Close menu"
                 }
               >
-                ✕
+                <X size={20} />
               </button>
             </div>
 
@@ -496,6 +448,14 @@ export default function ProjectShell({
               }
               className="grid grid-cols-2 gap-2"
             >
+              <Link
+                href={profilePath}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+              >
+                <span className="rounded-full bg-blue-100 p-2 text-blue-600">{avatarUrl ? <img src={avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" /> : initials}</span><span className="min-w-0"><span className="block truncate">{name}</span><span className="block text-xs">{es ? "Mi perfil" : "My profile"}</span></span>
+              </Link>
+
               {mobileMoreSections.map((section) => (
                 <div key={section.id}>
                   <NavigationLink section={section} />

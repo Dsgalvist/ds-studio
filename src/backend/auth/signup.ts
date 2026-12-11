@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/backend/supabase/server";
+import { isLocale } from "@/shared/i18n/config";
 
 const NAME_RE = /^[\p{L}\p{M}]+(?:[ '\u2019-][\p{L}\p{M}]+)*$/u;
 
@@ -15,7 +16,8 @@ function getSignupErrorUrl(locale: string, reason: string) {
 }
 
 export async function signup(formData: FormData) {
-  const locale = formData.get("locale") === "es" ? "es" : "en";
+  const requestedLocale = String(formData.get("locale") ?? "en");
+  const locale = isLocale(requestedLocale) ? requestedLocale : "en";
 
   const firstName = String(formData.get("first_name") ?? "").trim();
 
@@ -36,59 +38,52 @@ export async function signup(formData: FormData) {
 
   const validPassword =
     password.length >= 8 &&
+    new TextEncoder().encode(password).length <= 72 &&
     /[A-Z]/.test(password) &&
     /[a-z]/.test(password) &&
     /[0-9]/.test(password) &&
     /[^A-Za-z0-9\s]/.test(password);
 
-  // Validate fields without exposing passwords.
   if (!validName(firstName)) {
-    console.error("[SIGNUP] Invalid first name");
-
     redirect(getSignupErrorUrl(locale, "first_name"));
   }
 
   if (!validName(lastName)) {
-    console.error("[SIGNUP] Invalid last name");
-
     redirect(getSignupErrorUrl(locale, "last_name"));
   }
 
   if (!PHONE_RE.test(phone)) {
-    console.error("[SIGNUP] Invalid phone");
-
     redirect(getSignupErrorUrl(locale, "phone"));
   }
 
   if (email.length > 254 || !EMAIL_RE.test(email)) {
-    console.error("[SIGNUP] Invalid email format");
-
     redirect(getSignupErrorUrl(locale, "email"));
   }
 
   if (!validPassword) {
-    console.error("[SIGNUP] Password requirements not met");
-
     redirect(getSignupErrorUrl(locale, "password"));
   }
 
   if (password !== confirmation) {
-    console.error("[SIGNUP] Password confirmation mismatch");
-
     redirect(getSignupErrorUrl(locale, "confirmation"));
   }
 
   const supabase = await createClient();
 
-  const siteUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
-  ).replace(/\/$/, "");
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+
+  if (!siteUrl) {
+    redirect(getSignupErrorUrl(locale, "auth"));
+  }
+
+  const fullName = `${firstName} ${lastName}`;
 
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       data: {
+        full_name: fullName,
         first_name: firstName,
         last_name: lastName,
         phone,
@@ -97,27 +92,18 @@ export async function signup(formData: FormData) {
     },
   });
 
-  if (error) {
-    // Detailed server-side diagnostics.
-    // Do not expose raw auth errors to users.
-    console.error("[SIGNUP] Supabase Auth error:", {
-      code: error.code,
-      status: error.status,
-      message: error.message,
+  if (error || !data.user) {
+    console.error("[SIGNUP] Registration failed", {
+      code: error?.code,
+      status: error?.status,
     });
 
     redirect(getSignupErrorUrl(locale, "auth"));
   }
 
-  if (!data.user) {
-    console.error("[SIGNUP] No user returned by Supabase");
-
-    redirect(getSignupErrorUrl(locale, "no_user"));
+  if (data.session) {
+    redirect(`/${locale}/portal/dashboard`);
   }
-
-  console.info("[SIGNUP] Registration request completed", {
-    requiresEmailConfirmation: data.session === null,
-  });
 
   redirect(`/${locale}/portal/login?registered=1`);
 }

@@ -1,115 +1,109 @@
 import "server-only";
 
 import { createClient } from "@/backend/supabase/server";
-import { calculateProjectFinance } from "./calculations";
 
-import type { AdditionalCharge, FinancePayment, ProjectFinance } from "./types";
+import type { ProjectFinance } from "./types";
 
 const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loadAdminProjectFinance(
   projectId: string,
 ): Promise<ProjectFinance> {
   if (!UUID.test(projectId)) {
-    throw new Error("Invalid project ID");
+    throw new Error("Invalid project ID.");
   }
 
   const supabase = await createClient();
 
-  const { data: auth, error: authError } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
 
-  if (authError || !auth.user) {
-    throw new Error("Not authenticated");
+  if (authError || !user) {
+    throw new Error("Authentication required.");
   }
 
-  const [profile, membership] = await Promise.all([
-    supabase.from("profiles").select("role").eq("id", auth.user.id).single(),
+  const [verification, role, access] =
+    await Promise.all([
+      supabase.rpc("ds_is_verified_user"),
 
-    supabase
-      .from("project_members")
-      .select("can_manage")
-      .eq("project_id", projectId)
-      .eq("user_id", auth.user.id)
-      .maybeSingle(),
-  ]);
+      supabase.rpc("ds_current_role"),
+
+      supabase.rpc("ds_is_project_admin", {
+        p_project_id: projectId,
+      }),
+    ]);
 
   if (
-    profile.error ||
-    membership.error ||
-    profile.data?.role !== "admin" ||
-    membership.data?.can_manage !== true
+    verification.error ||
+    verification.data !== true ||
+    role.error ||
+    role.data !== "admin" ||
+    access.error ||
+    access.data !== true
   ) {
-    throw new Error("Insufficient project permissions");
+    throw new Error(
+      "Insufficient project permissions.",
+    );
   }
 
-  const [project, charges, payments, contracts] = await Promise.all([
-    supabase
-      .from("projects")
-      .select("id,currency,estimated_budget")
-      .eq("id", projectId)
-      .single(),
+  const [summaryResult, servicesResult, paymentsResult] =
+    await Promise.all([
+      supabase.rpc(
+        "ds_get_project_finance_summary",
+        {
+          p_project_id: projectId,
+        },
+      ),
 
-    supabase
-      .from("project_additional_charges")
-      .select(
-        "id,project_id,description,amount,status,created_by,created_at,voided_by,voided_at",
-      )
-      .eq("project_id", projectId)
-      .order("created_at", {
-        ascending: false,
-      }),
+      supabase.rpc(
+        "ds_get_project_services",
+        {
+          p_project_id: projectId,
+        },
+      ),
 
-    supabase
-      .from("payments")
-      .select(
-        "id,project_id,contract_id,amount,paid_on,method,reference,created_at",
-      )
-      .eq("project_id", projectId)
-      .order("paid_on", {
-        ascending: false,
-      }),
-
-    supabase
-      .from("contracts")
-      .select("total_amount,status")
-      .eq("project_id", projectId)
-      .order("created_at", {
-        ascending: false,
-      }),
-  ]);
+      supabase.rpc(
+        "ds_get_project_payments",
+        {
+          p_project_id: projectId,
+        },
+      ),
+    ]);
 
   if (
-    project.error ||
-    !project.data ||
-    charges.error ||
-    payments.error ||
-    contracts.error
+    summaryResult.error ||
+    servicesResult.error ||
+    paymentsResult.error
   ) {
-    throw new Error("Could not load complete financial data");
+    console.error("[finance:admin]", {
+      projectId,
+      summary: summaryResult.error?.code,
+      services: servicesResult.error?.code,
+      payments: paymentsResult.error?.code,
+    });
+
+    throw new Error(
+      "Unable to load complete project financial data.",
+    );
   }
 
-  const chargeRows = (charges.data ?? []) as AdditionalCharge[];
+  const summary = summaryResult.data?.[0];
 
-  const paymentRows = (payments.data ?? []) as FinancePayment[];
-
-  const signedContract = (contracts.data ?? []).find(
-    (contract) => contract.status === "signed",
-  );
+  if (!summary) {
+    throw new Error(
+      "Project financial summary not found.",
+    );
+  }
 
   return {
     projectId,
-    currency: project.data.currency,
-    charges: chargeRows,
-    payments: paymentRows,
-
-    summary: calculateProjectFinance({
-      initialBudget: project.data.estimated_budget,
-
-      charges: chargeRows,
-      payments: paymentRows,
-
-      contractTotal: signedContract?.total_amount ?? null,
-    }),
+    currency: summary.currency,
+    canManage: true,
+    services: servicesResult.data ?? [],
+    payments: paymentsResult.data ?? [],
+    summary,
   };
 }

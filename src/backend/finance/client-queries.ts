@@ -1,106 +1,93 @@
 import "server-only";
 
 import { createClient } from "@/backend/supabase/server";
-import { calculateProjectFinance } from "./calculations";
 
-import type { AdditionalCharge, FinancePayment, ProjectFinance } from "./types";
+import type { ProjectFinance } from "./types";
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loadClientProjectFinance(
   projectId: string,
 ): Promise<ProjectFinance> {
   if (!UUID.test(projectId)) {
-    throw new Error("Invalid project ID");
+    throw new Error("Invalid project ID.");
   }
 
   const supabase = await createClient();
 
-  const { data: auth, error: authError } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
 
-  if (authError || !auth.user) {
-    throw new Error("Not authenticated");
+  if (authError || !user) {
+    throw new Error("Authentication required.");
   }
 
-  const access = await supabase
-    .from("client_project_access")
-    .select("project_id")
-    .eq("project_id", projectId)
-    .eq("user_id", auth.user.id)
-    .maybeSingle();
+  const [verification, role, access] = await Promise.all([
+    supabase.rpc("ds_is_verified_user"),
 
-  if (access.error || !access.data) {
-    throw new Error("Access denied");
-  }
+    supabase.rpc("ds_current_role"),
 
-  const [project, charges, payments, contracts] = await Promise.all([
-    supabase
-      .from("projects")
-      .select("id,currency,estimated_budget")
-      .eq("id", projectId)
-      .single(),
-
-    supabase
-      .from("project_additional_charges")
-      .select(
-        "id,project_id,description,amount,status,created_by,created_at,voided_by,voided_at",
-      )
-      .eq("project_id", projectId)
-      .order("created_at", {
-        ascending: false,
-      }),
-
-    supabase
-      .from("payments")
-      .select(
-        "id,project_id,contract_id,amount,paid_on,method,reference,created_at",
-      )
-      .eq("project_id", projectId)
-      .order("paid_on", {
-        ascending: false,
-      }),
-
-    supabase
-      .from("contracts")
-      .select("total_amount,status")
-      .eq("project_id", projectId)
-      .order("created_at", {
-        ascending: false,
-      }),
+    supabase.rpc("ds_is_project_member", {
+      p_project_id: projectId,
+    }),
   ]);
 
   if (
-    project.error ||
-    !project.data ||
-    charges.error ||
-    payments.error ||
-    contracts.error
+    verification.error ||
+    verification.data !== true ||
+    role.error ||
+    role.data !== "client" ||
+    access.error ||
+    access.data !== true
   ) {
-    throw new Error("Could not load complete client financial data");
+    throw new Error("Project access denied.");
   }
 
-  const chargeRows = (charges.data ?? []) as AdditionalCharge[];
+  const [summaryResult, servicesResult, paymentsResult] = await Promise.all([
+    supabase.rpc("ds_get_project_finance_summary", {
+      p_project_id: projectId,
+    }),
 
-  const paymentRows = (payments.data ?? []) as FinancePayment[];
+    supabase.rpc("ds_get_project_services", {
+      p_project_id: projectId,
+    }),
 
-  const signedContract = (contracts.data ?? []).find(
-    (contract) => contract.status === "signed",
-  );
+    supabase.rpc("ds_get_project_payments", {
+      p_project_id: projectId,
+    }),
+  ]);
+
+  if (summaryResult.error || servicesResult.error || paymentsResult.error) {
+    console.error("[finance:client]", {
+      projectId,
+      summary: summaryResult.error?.code,
+      services: servicesResult.error?.code,
+      payments: paymentsResult.error?.code,
+    });
+
+    throw new Error("Unable to load project financial data.");
+  }
+
+  const summary = summaryResult.data?.[0];
+
+  if (!summary) {
+    throw new Error("Project financial summary not found.");
+  }
 
   return {
     projectId,
-    currency: project.data.currency,
-    charges: chargeRows,
-    payments: paymentRows,
+    currency: summary.currency,
+    canManage: false,
 
-    summary: calculateProjectFinance({
-      initialBudget: project.data.estimated_budget,
+    services: servicesResult.data ?? [],
 
-      charges: chargeRows,
-      payments: paymentRows,
+    payments: (paymentsResult.data ?? []).map((payment) => ({
+      ...payment,
+      notes: "",
+    })),
 
-      contractTotal: signedContract?.total_amount ?? null,
-    }),
+    summary,
   };
 }

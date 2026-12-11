@@ -1,4 +1,3 @@
-
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -8,102 +7,124 @@ import {
   type Props,
 } from "@/backend/projects/workspace";
 
+import { createClient } from "@/backend/supabase/server";
+
 import HoursView from "@/frontend/components/portal/project/HoursView";
+
+import type { TimeSession } from "./actions";
+
+export const instant = false;
 
 async function HoursContent({ params }: Props) {
   await connection();
 
   const data = await loadProjectWorkspace({ params });
 
-  if (!data.isAdmin) {
+  if (!data.isAdmin || !data.canManage) {
     notFound();
   }
 
-  const [sessionsResult, entriesResult] = await Promise.all([
-    data.supabase
-      .from("time_sessions")
-      .select(
-        "id, project_id, task_id, user_id, status, accumulated_seconds, started_at, running_since, completed_at",
-      )
-      .eq("user_id", data.user.id)
-      .in("status", ["running", "paused"])
-      .order("created_at", { ascending: false }),
+  const supabase = await createClient();
 
-    data.supabase
-      .from("time_entries")
-      .select(
-        "id, user_id, task_id, hours, worked_on, description",
-      )
-      .eq("project_id", data.project.id)
-      .order("worked_on", { ascending: false }),
+  const [timerResult, entriesResult] = await Promise.all([
+    supabase.rpc("ds_get_active_timer"),
+
+    supabase.rpc("ds_get_project_time_entries", {
+      p_project_id: data.project.id,
+    }),
   ]);
 
-  const openSessions = sessionsResult.data ?? [];
+  const timer = timerResult.data?.[0] ?? null;
+
+  const activeSession: TimeSession | null = timer
+    ? {
+        id: timer.entry_id,
+        projectId: timer.project_id,
+        taskId: timer.task_id,
+        userId: data.user.id,
+        status: timer.status,
+        accumulatedSeconds: timer.duration_seconds,
+        startedAt: timer.started_at,
+        runningSince: timer.resumed_at ?? null,
+        completedAt: null,
+      }
+    : null;
+
+  const entries = entriesResult.data ?? [];
+
+  const members = new Map<
+    string,
+    { id: string; name: string }
+  >();
+
+  for (const member of data.members) {
+    if (member.role === "admin" && member.is_active) {
+      members.set(member.user_id, {
+        id: member.user_id,
+        name: member.full_name,
+      });
+    }
+  }
+
+  // Preserve historical contributors even if their
+  // project membership is no longer active.
+
+  for (const entry of entries) {
+    if (!members.has(entry.user_id)) {
+      members.set(entry.user_id, {
+        id: entry.user_id,
+        name:
+          entry.full_name ||
+          (data.es ? "Integrante" : "Member"),
+      });
+    }
+  }
 
   const hoursData = {
     es: data.es,
-    projectId: String(data.project.id),
-    projectName: String(data.project.name),
-    userId: String(data.user.id),
-    userName: String(data.profile.full_name ?? "Usuario"),
+
+    projectId: data.project.id,
+    projectName: data.project.name,
+
+    userId: data.user.id,
+    userName:
+      data.profile?.full_name ||
+      data.user.email ||
+      "D/S Studio",
 
     tasks: data.tasks.map((task) => ({
-      id: String(task.id),
-      title: String(task.title),
-      status: String(task.status),
-      assignedTo: task.assigned_to
-        ? String(task.assigned_to)
-        : null,
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      assignedTo: task.assigned_to,
     })),
 
-    members: data.memberProfiles.map((member) => ({
-      id: String(member.id),
-      name: String(member.full_name ?? "Usuario"),
+    members: Array.from(members.values()),
+
+    entries: entries.map((entry) => ({
+      id: entry.entry_id,
+      userId: entry.user_id,
+      taskId: entry.task_id,
+      hours: entry.duration_seconds / 3600,
+      workedOn: entry.worked_on,
+      description: entry.description ?? null,
     })),
 
-    entries: (entriesResult.data ?? []).map((entry) => ({
-      id: String(entry.id),
-      userId: String(entry.user_id),
-      taskId: entry.task_id ? String(entry.task_id) : null,
-      hours: Number(entry.hours) || 0,
-      workedOn: String(entry.worked_on),
-      description: entry.description
-        ? String(entry.description)
-        : null,
-    })),
+    activeSession,
 
-    activeSession: openSessions.length
-      ? {
-          id: String(openSessions[0].id),
-          projectId: String(openSessions[0].project_id),
-          taskId: String(openSessions[0].task_id),
-          userId: String(openSessions[0].user_id),
-          status: String(openSessions[0].status) as
-            | "running"
-            | "paused"
-            | "completed",
-          accumulatedSeconds:
-            Number(openSessions[0].accumulated_seconds) || 0,
-          startedAt: String(openSessions[0].started_at),
-          runningSince: openSessions[0].running_since
-            ? String(openSessions[0].running_since)
-            : null,
-          completedAt: openSessions[0].completed_at
-            ? String(openSessions[0].completed_at)
-            : null,
-        }
-      : null,
-
-    otherProjectSession: openSessions.find(
-      (session) => session.project_id !== data.project.id,
-    )
-      ? true
-      : false,
+    otherProjectSession:
+      activeSession !== null &&
+      activeSession.projectId !== data.project.id,
 
     loadError:
-      sessionsResult.error?.message ??
-      entriesResult.error?.message ??
-      null,
+      timerResult.error ||
+      entriesResult.error ||
+      data.errors.tasks ||
+      data.errors.members
+        ? data.es
+          ? "No se pudieron cargar todos los datos de horas."
+          : "Unable to load all time tracking data."
+        : null,
   };
 
   return <HoursView data={hoursData} />;
@@ -113,8 +134,14 @@ export default function HoursPage({ params }: Props) {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500 dark:text-slate-400">
-          Loading hours...
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-9 w-9 animate-spin rounded-full border-4 border-blue-600/20 border-t-blue-600" />
+
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Loading hours...
+            </p>
+          </div>
         </div>
       }
     >

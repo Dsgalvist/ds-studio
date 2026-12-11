@@ -6,45 +6,90 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/backend/supabase/server";
 import { isLocale } from "@/shared/i18n/config";
 
-const validStatuses = [
+import type { Database, Json } from "@/shared/types/database.types";
+
+type ProjectStatus = Database["public"]["Enums"]["project_status"];
+
+type ProjectCurrency = Database["public"]["Enums"]["project_currency"];
+
+type CreateCompanyArgs =
+  Database["public"]["Functions"]["ds_create_company_with_team"]["Args"];
+
+type CreateProjectArgs =
+  Database["public"]["Functions"]["ds_create_project_with_team"]["Args"];
+
+const validStatuses: readonly ProjectStatus[] = [
   "lead",
   "pending",
   "active",
   "on_hold",
   "completed",
   "cancelled",
-] as const;
-
-type ProjectStatus = (typeof validStatuses)[number];
-
-const manageableStatuses = [
-  "pending",
-  "active",
-  "on_hold",
-  "completed",
-] as const;
-
-type ManageableProjectStatus = (typeof manageableStatuses)[number];
+];
 
 const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const amountPattern = /^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/;
 
-function validDate(value: string) {
-  if (!datePattern.test(value)) return false;
+const MAX_AMOUNT = 9999999999999.99;
 
-  const d = new Date(`${value}T12:00:00Z`);
+// ============================================================
+// VALIDATION HELPERS
+// ============================================================
 
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+function isProjectStatus(value: string): value is ProjectStatus {
+  return validStatuses.some((status) => status === value);
+}
+
+function isProjectCurrency(value: string): value is ProjectCurrency {
+  return value === "CAD" || value === "COP";
+}
+
+function readText(formData: FormData, field: string): string {
+  const value = formData.get(field);
+
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function getCreatedProjectId(value: Json | null): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const projectId = value.project_id;
+
+  if (typeof projectId !== "string" || !uuidPattern.test(projectId)) {
+    return null;
+  }
+
+  return projectId;
+}
+
+// ============================================================
+// CACHE INVALIDATION
+// ============================================================
+
+function revalidateProjectPages(projectId: string) {
+  for (const locale of ["en", "es"]) {
+    revalidatePath(`/${locale}/portal/dashboard`);
+
+    revalidatePath(`/${locale}/portal/admin/dashboard`);
+
+    revalidatePath(`/${locale}/portal/client/dashboard`);
+
+    revalidatePath(`/${locale}/portal/projects/new`);
+
+    revalidatePath(`/${locale}/portal/projects/${projectId}`, "layout");
+  }
 }
 
 // ============================================================
 // CREATE PROJECT
 // ============================================================
 
-export async function createProject(formData: FormData) {
-  const requestedLocale = String(formData.get("locale") ?? "en");
+export async function createProject(formData: FormData): Promise<void> {
+  const requestedLocale = readText(formData, "locale");
 
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
 
@@ -55,7 +100,9 @@ export async function createProject(formData: FormData) {
 
   const supabase = await createClient();
 
+  // ========================================================
   // AUTHENTICATION
+  // ========================================================
 
   const {
     data: { user },
@@ -66,210 +113,269 @@ export async function createProject(formData: FormData) {
     redirect(`/${locale}/portal/login`);
   }
 
+  // ========================================================
   // ADMIN AUTHORIZATION
+  // ========================================================
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  const [verificationResult, roleResult] = await Promise.all([
+    supabase.rpc("ds_is_verified_user"),
+    supabase.rpc("ds_current_role"),
+  ]);
 
-  if (profileError || profile?.role !== "admin") {
+  if (
+    verificationResult.error ||
+    verificationResult.data !== true ||
+    roleResult.error ||
+    roleResult.data !== "admin"
+  ) {
     fail("unauthorized");
   }
 
+  // ========================================================
   // FORM DATA
+  // ========================================================
 
-  const businessName = String(formData.get("business_name") ?? "").trim();
+  const companyMode = readText(formData, "company_mode");
 
-  const projectName = String(formData.get("project_name") ?? "").trim();
+  const companyId = readText(formData, "company_id");
 
-  const description = String(formData.get("description") ?? "").trim();
+  const companyName = readText(formData, "company_name");
 
-  const country = String(formData.get("country") ?? "");
-  const status = String(formData.get("status") ?? "");
+  const companyCity = readText(formData, "company_city");
 
-  const startsOn = String(formData.get("starts_on") ?? "");
+  const companyAddress = readText(formData, "company_address");
 
-  const dueOn = String(formData.get("due_on") ?? "");
+  const projectName = readText(formData, "project_name");
 
-  const projectType = String(formData.get("project_type") ?? "").trim();
+  const serviceType = readText(formData, "service_type");
 
-  const budgetInput = String(formData.get("estimated_budget") ?? "").trim();
+  const description = readText(formData, "description");
 
-  const weeksInput = String(formData.get("estimated_weeks") ?? "").trim();
+  const includedScope = readText(formData, "included_scope");
 
-  const memberIds = [...new Set(formData.getAll("member_ids").map(String))];
+  const excludedScope = readText(formData, "excluded_scope");
 
-  const clientAccess = String(formData.get("client_access") ?? "later");
+  const currency = readText(formData, "currency");
 
-  const clientEmail = String(formData.get("client_email") ?? "")
-    .trim()
-    .toLowerCase();
+  const status = readText(formData, "status");
 
+  const budgetInput = readText(formData, "initial_amount");
+
+  // ========================================================
   // GENERAL VALIDATION
+  // ========================================================
 
   if (
-    !businessName ||
     !projectName ||
-    businessName.length > 200 ||
     projectName.length > 200 ||
+    !serviceType ||
+    serviceType.length > 80 ||
     description.length > 5000 ||
-    projectType.length > 80
+    includedScope.length > 5000 ||
+    excludedScope.length > 5000
   ) {
-    fail("invalid_fields");
+    return fail("invalid_fields");
   }
 
-  // COUNTRY
-
-  if (country !== "CA" && country !== "CO") {
-    fail("invalid_country");
+  if (companyMode !== "new" && companyMode !== "existing") {
+    return fail("invalid_company_mode");
   }
 
-  // STATUS
-
-  if (!validStatuses.includes(status as ProjectStatus)) {
-    fail("invalid_status");
+  if (!isProjectCurrency(currency)) {
+    return fail("invalid_currency");
   }
 
-  // MEMBERS
-
-  if (memberIds.length === 0 || memberIds.some((id) => !uuidPattern.test(id))) {
-    fail("missing_members");
+  if (!isProjectStatus(status)) {
+    return fail("invalid_status");
   }
 
-  // CLIENT ACCESS
+  // ========================================================
+  // BUDGET VALIDATION
+  // ========================================================
 
-  if (clientAccess !== "later" && clientAccess !== "invite") {
-    fail("invalid_client_access");
+  if (!amountPattern.test(budgetInput)) {
+    return fail("invalid_budget");
   }
+
+  const initialAmount = Number(budgetInput);
 
   if (
-    clientAccess === "invite" &&
-    (clientEmail.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail))
+    !Number.isFinite(initialAmount) ||
+    initialAmount < 0 ||
+    initialAmount > MAX_AMOUNT
   ) {
-    fail("invalid_client_email");
+    return fail("invalid_budget");
   }
 
-  // DATES
+  // ========================================================
+  // COMPANY VALIDATION
+  // ========================================================
 
-  if (
-    (startsOn && !validDate(startsOn)) ||
-    (dueOn && !validDate(dueOn)) ||
-    (startsOn && dueOn && dueOn < startsOn)
-  ) {
-    fail("invalid_dates");
-  }
+  if (companyMode === "new") {
+    if (
+      !companyName ||
+      companyName.length > 200 ||
+      companyCity.length > 150 ||
+      companyAddress.length > 500
+    ) {
+      return fail("invalid_fields");
+    }
+  } else {
+    if (!uuidPattern.test(companyId)) {
+      return fail("invalid_company");
+    }
 
-  // ESTIMATED BUDGET
-
-  const budgetPattern = /^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/;
-
-  if (budgetInput && !budgetPattern.test(budgetInput)) {
-    fail("invalid_budget");
-  }
-
-  // ESTIMATED WEEKS
-
-  if (
-    weeksInput &&
-    (!/^\d+$/.test(weeksInput) ||
-      Number(weeksInput) < 1 ||
-      Number(weeksInput) > 520)
-  ) {
-    fail("invalid_weeks");
-  }
-
-  const currency = country === "CA" ? "CAD" : "COP";
-
-  // CREATE PROJECT USING V2 RPC
-
-  const { data: projectId, error } = await supabase.rpc(
-    "create_studio_project_v2",
-    {
-      p_business_name: businessName,
-      p_project_name: projectName,
-      p_description: description,
-      p_country: country,
-      p_currency: currency,
-      p_status: status,
-      p_starts_on: startsOn || null,
-      p_due_on: dueOn || null,
-      p_member_ids: memberIds,
-      p_estimated_budget: budgetInput || null,
-      p_project_type: projectType || null,
-      p_estimated_weeks: weeksInput ? Number(weeksInput) : null,
-    },
-  );
-
-  if (error || typeof projectId !== "string" || !uuidPattern.test(projectId)) {
-    console.error("[Projects] Creation failed:", {
-      code: error?.code,
-      message: error?.message,
+    const companyAccess = await supabase.rpc("ds_is_company_admin", {
+      p_company_id: companyId,
     });
 
-    fail("creation_failed");
-  }
-
-  // INITIAL CLIENT INVITATION
-  // Runs only after successful project creation.
-
-  let invitationStatus = "";
-
-  if (clientAccess === "invite") {
-    const { error: invitationError } = await supabase.rpc(
-      "create_project_invitation",
-      {
-        p_project_id: projectId,
-        p_email: clientEmail,
-      },
-    );
-
-    if (invitationError) {
-      console.error("[Projects] Initial invitation failed:", {
-        projectId,
-        code: invitationError.code,
-        message: invitationError.message,
-      });
-
-      invitationStatus = "?invitation=failed";
-    } else {
-      invitationStatus = "?invitation=created";
+    if (companyAccess.error || companyAccess.data !== true) {
+      return fail("unauthorized");
     }
   }
 
-  revalidatePath(`/${locale}/portal/dashboard`);
+  // ========================================================
+  // SHARED RPC PARAMETERS
+  // ========================================================
 
-  revalidatePath(`/${locale}/portal/projects/${projectId}`);
+  const administratorIds = [
+    ...new Set(formData.getAll("administrator_ids").map(String)),
+  ];
+  if (administratorIds.some((id) => !uuidPattern.test(id)))
+    return fail("invalid_fields");
+  const sharedParameters = {
+    p_administrator_ids: administratorIds,
+    p_service_type: serviceType,
+    p_currency: currency,
+    p_initial_amount: initialAmount,
+    p_status: status,
 
-  redirect(`/${locale}/portal/projects/${projectId}${invitationStatus}`);
+    ...(includedScope
+      ? {
+          p_included_scope: includedScope,
+        }
+      : {}),
+
+    ...(excludedScope
+      ? {
+          p_excluded_scope: excludedScope,
+        }
+      : {}),
+  };
+
+  // ========================================================
+  // NEW COMPANY RPC PARAMETERS
+  // ========================================================
+
+  const companyParameters: CreateCompanyArgs = {
+    ...sharedParameters,
+
+    p_company_name: companyName,
+    p_project_name: projectName,
+
+    ...(description
+      ? {
+          p_project_description: description,
+        }
+      : {}),
+
+    ...(companyAddress
+      ? {
+          p_company_address: companyAddress,
+        }
+      : {}),
+
+    ...(companyCity
+      ? {
+          p_company_city: companyCity,
+        }
+      : {}),
+  };
+
+  // ========================================================
+  // EXISTING COMPANY RPC PARAMETERS
+  // ========================================================
+
+  const projectParameters: CreateProjectArgs = {
+    ...sharedParameters,
+
+    p_company_id: companyId,
+    p_name: projectName,
+
+    ...(description
+      ? {
+          p_description: description,
+        }
+      : {}),
+  };
+
+  // ========================================================
+  // CREATE COMPANY AND PROJECT
+  // OR ADD PROJECT TO EXISTING COMPANY
+  // ========================================================
+
+  const result =
+    companyMode === "new"
+      ? await supabase.rpc("ds_create_company_with_team", companyParameters)
+      : await supabase.rpc("ds_create_project_with_team", projectParameters);
+
+  // ========================================================
+  // HANDLE DATABASE ERRORS
+  // ========================================================
+
+  if (result.error) {
+    console.error("[Projects] Creation failed:", {
+      companyMode,
+      code: result.error.code,
+      message: result.error.message,
+    });
+
+    if (result.error.code === "42501") {
+      return fail("unauthorized");
+    }
+
+    return fail("creation_failed");
+  }
+
+  // ========================================================
+  // VALIDATE CREATED PROJECT
+  // ========================================================
+
+  const projectId = getCreatedProjectId(result.data);
+
+  if (!projectId) {
+    console.error("[Projects] Unexpected creation response.");
+
+    return fail("creation_unconfirmed");
+  }
+
+  // ========================================================
+  // REVALIDATE AND REDIRECT
+  // ========================================================
+
+  revalidateProjectPages(projectId);
+
+  redirect(`/${locale}/portal/projects/${projectId}`);
 }
 
 // ============================================================
 // UPDATE PROJECT STATUS
 // ============================================================
 
-export async function updateProjectStatus(
-  projectId: string,
-  newStatus: string,
-): Promise<
+type UpdateStatusResult =
   | {
       success: true;
-      status: string;
+      status: ProjectStatus;
     }
   | {
       success: false;
       error: string;
-    }
-> {
-  if (!manageableStatuses.includes(newStatus as ManageableProjectStatus)) {
-    return {
-      success: false,
-      error: "invalid_status",
     };
-  }
 
+export async function updateProjectStatus(
+  projectId: string,
+  newStatus: string,
+): Promise<UpdateStatusResult> {
   if (!uuidPattern.test(projectId)) {
     return {
       success: false,
@@ -277,7 +383,18 @@ export async function updateProjectStatus(
     };
   }
 
+  if (!isProjectStatus(newStatus)) {
+    return {
+      success: false,
+      error: "invalid_status",
+    };
+  }
+
   const supabase = await createClient();
+
+  // ========================================================
+  // AUTHENTICATION
+  // ========================================================
 
   const {
     data: { user },
@@ -291,48 +408,81 @@ export async function updateProjectStatus(
     };
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  // ========================================================
+  // AUTHORIZATION
+  // ========================================================
 
-  if (profileError || profile?.role !== "admin") {
+  const [verificationResult, roleResult, projectAccessResult] =
+    await Promise.all([
+      supabase.rpc("ds_is_verified_user"),
+
+      supabase.rpc("ds_current_role"),
+
+      supabase.rpc("ds_is_project_admin", {
+        p_project_id: projectId,
+      }),
+    ]);
+
+  if (
+    verificationResult.error ||
+    verificationResult.data !== true ||
+    roleResult.error ||
+    roleResult.data !== "admin" ||
+    projectAccessResult.error ||
+    projectAccessResult.data !== true
+  ) {
     return {
       success: false,
       error: "unauthorized",
     };
   }
 
-  const { data: updatedProject, error: updateError } = await supabase
-    .from("projects")
-    .update({
-      status: newStatus,
-    })
-    .eq("id", projectId)
-    .select("id, status")
-    .single();
+  // ========================================================
+  // UPDATE STATUS THROUGH RPC
+  // ========================================================
 
-  if (updateError || !updatedProject) {
-    console.error("[Projects] STATUS UPDATE DIAGNOSTIC", {
+  const result = await supabase.rpc("ds_update_project_status", {
+    p_project_id: projectId,
+    p_status: newStatus,
+  });
+
+  if (result.error) {
+    console.error("[Projects] Status update failed:", {
       projectId,
       newStatus,
-      authenticatedUserId: user.id,
-      code: updateError?.code ?? null,
-      message: updateError?.message ?? null,
-      details: updateError?.details ?? null,
-      hint: updateError?.hint ?? null,
-      updatedProject,
+      code: result.error.code,
+      message: result.error.message,
     });
 
     return {
       success: false,
-      error: "update_failed",
+      error: result.error.code === "42501" ? "unauthorized" : "update_failed",
     };
   }
 
+  // ========================================================
+  // VERIFY PERSISTED STATUS
+  // ========================================================
+
+  const updatedProject = await supabase
+    .from("projects")
+    .select("id, status")
+    .eq("id", projectId)
+    .single();
+
+  if (updatedProject.error || !updatedProject.data) {
+    revalidateProjectPages(projectId);
+
+    return {
+      success: false,
+      error: "update_unconfirmed",
+    };
+  }
+
+  revalidateProjectPages(projectId);
+
   return {
     success: true,
-    status: updatedProject.status,
+    status: updatedProject.data.status,
   };
 }

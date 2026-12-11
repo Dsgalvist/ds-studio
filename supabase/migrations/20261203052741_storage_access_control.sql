@@ -450,7 +450,9 @@ FROM pg_catalog.pg_policies
 WHERE schemaname = 'public';
 SELECT COUNT(*) INTO v_functions
 FROM pg_catalog.pg_proc
-WHERE pronamespace = 'public'::pg_catalog.regnamespace;
+WHERE pronamespace = 'public'::pg_catalog.regnamespace
+    AND oid IS DISTINCT
+FROM pg_catalog.to_regprocedure('public.rls_auto_enable()');
 IF v_tables <> 13
 OR v_rls_tables <> 13
 OR v_public_policies <> 14

@@ -1,116 +1,54 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { ArrowRight, FolderKanban } from "lucide-react";
+import PortalShell from "@/frontend/components/portal/PortalShell";
+import SignOutButton from "@/frontend/components/portal/SignOutButton";
 import { createClient } from "@/backend/supabase/server";
 import { isLocale } from "@/shared/i18n/config";
-import ThemeToggle from "@/frontend/components/portal/ThemeToggle";
-import { logout } from "@/backend/auth/actions";
 
 export const instant = false;
-type Props = { params: Promise<{ lang: string }> };
-type Project = {
-  id: string; name: string; description: string | null; status: string;
-  starts_on: string | null; due_on: string | null; currency: string | null;
-  estimated_budget: number | string | null; client_id: string | null;
-};
-
-function dateLabel(value: string | null, lang: string) {
-  if (!value) return "—";
-  const date = new Date(`${value.slice(0, 10)}T12:00:00`);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(lang === "es" ? "es-CO" : "en-CA", { day: "numeric", month: "short", year: "numeric" }).format(date);
+type Props = { params: Promise<{lang:string}>; searchParams: Promise<{select?:string|string[]}> };
+const labels: Record<string,[string,string]> = {lead:["Prospecto","Lead"],pending:["Pendiente","Pending"],active:["Activo","Active"],on_hold:["En pausa","On hold"],completed:["Completado","Completed"],cancelled:["Cancelado","Cancelled"]};
+export default function ClientDashboard(props:Props) {
+  return <Suspense fallback={<div className="min-h-dvh bg-[#F3F5F7] dark:bg-[#0B1018]"/>}><Dashboard {...props}/></Suspense>;
 }
-function moneyLabel(value: number | string | null, currency: string | null, lang: string) {
-  if (value === null || !currency || !Number.isFinite(Number(value))) return "—";
-  try { return new Intl.NumberFormat(lang === "es" ? "es-CO" : "en-CA", { style: "currency", currency }).format(Number(value)); }
-  catch { return `${currency} ${value}`; }
-}
-function statusLabel(status: string, es: boolean) {
-  const labels: Record<string, [string, string]> = {
-    active: ["Activo", "Active"], pending: ["Pendiente", "Pending"],
-    completed: ["Completado", "Completed"], on_hold: ["En pausa", "On hold"],
-    cancelled: ["Cancelado", "Cancelled"], lead: ["Prospecto", "Lead"],
-  };
-  return labels[status]?.[es ? 0 : 1] ?? status;
-}
-
-export default async function ClientDashboard({ params }: Props) {
+async function Dashboard({params,searchParams}:Props) {
   await connection();
-  const { lang } = await params;
+  const {lang} = await params;
   if (!isLocale(lang)) redirect("/en/portal/login");
   const es = lang === "es";
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) redirect(`/${lang}/portal/login`);
-  const { data: profile, error: profileError } = await supabase.from("profiles").select("role, full_name").eq("id", user.id).single();
-  if (profileError || !profile) redirect(`/${lang}/portal/pending`);
-  if (profile.role === "admin") redirect(`/${lang}/portal/admin/dashboard`);
-  if (profile.role !== "client") redirect(`/${lang}/portal/pending`);
-  if (!user.email_confirmed_at) redirect(`/${lang}/portal/pending`);
-
-  const { error: claimError } = await supabase.rpc("claim_my_project_invitations");
-  if (claimError) console.error("Client invitation claim failed:", claimError.message);
-  const { data: access, error: accessError } = await supabase.from("client_project_access").select("project_id").eq("user_id", user.id);
-  if (accessError) {
-    console.error("Client project access failed:", accessError.message);
-    redirect(`/${lang}/portal/pending`);
-  }
-  const ids = [...new Set((access ?? []).map((item) => item.project_id))];
-  if (!ids.length) redirect(`/${lang}/portal/pending`);
-  const { data, error: projectsError } = await supabase.from("projects")
-    .select("id, name, description, status, starts_on, due_on, currency, estimated_budget, client_id")
-    .in("id", ids).order("created_at", { ascending: false });
-  if (projectsError) {
-    console.error("Client projects query failed:", projectsError.message);
-    throw new Error("Unable to load authorized client projects");
-  }
-  const projects = (data ?? []) as Project[];
-  if (projects.length === 1) redirect(`/${lang}/portal/projects/${projects[0].id}`);
-  if (!projects.length) redirect(`/${lang}/portal/pending`);
-  const firstName = profile.full_name?.trim().split(/\s+/)[0] || "";
-
-  return (
-    <main className="min-h-dvh bg-[#F3F5F7] text-[#171B24] dark:bg-[#0B1018] dark:text-[#F4F7FB]">
-      <header className="border-b border-slate-200 bg-white dark:border-white/10 dark:bg-[#151E2B]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
-          <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-blue-600 px-4 py-3 font-bold tracking-wider text-white">D/S STUDIO</span>
-            <span className="text-sm text-slate-500 dark:text-slate-400">{es ? "Portal del cliente" : "Client portal"}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <ThemeToggle lang={lang} />
-            <form action={logout}><input type="hidden" name="locale" value={lang} />
-              <button type="submit" className="rounded-xl border border-slate-200 px-4 py-2 text-sm dark:border-white/15">{es ? "Cerrar sesión" : "Sign out"}</button>
-            </form>
-          </div>
-        </div>
-      </header>
-      <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">D/S Studio · {es ? "Tus proyectos" : "Your projects"}</p>
-        <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-          {es ? `¡Qué gusto verte de nuevo${firstName ? `, ${firstName}` : ""}!` : `Great to see you again${firstName ? `, ${firstName}` : ""}!`}
-        </h1>
-        <p className="mt-3 text-slate-500 dark:text-slate-400">{es ? "¿Qué proyecto te gustaría ver?" : "Which project would you like to view?"}</p>
-        <p className="mt-2 text-sm font-medium text-slate-600 dark:text-slate-300">{projects.length} {es ? "proyectos disponibles" : "available projects"}</p>
-        <section className="mt-8 grid gap-6 lg:grid-cols-2" aria-label={es ? "Seleccionar proyecto" : "Select project"}>
-          {projects.map((project) => (
-            <Link key={project.id} href={`/${lang}/portal/projects/${project.id}`}
-              className="group flex min-h-[360px] flex-col rounded-3xl border border-slate-200 bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:border-blue-400 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-white/10 dark:bg-[#151E2B]">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-2xl font-bold text-blue-600 dark:bg-blue-500/15" aria-hidden="true">{project.name.slice(0, 2).toUpperCase()}</div>
-                <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">{statusLabel(project.status, es)}</span>
-              </div>
-              <h2 className="mt-6 text-2xl font-bold tracking-tight group-hover:text-blue-600">{project.name}</h2>
-              <p className="mt-3 line-clamp-3 min-h-12 text-sm leading-6 text-slate-500 dark:text-slate-400">{project.description || (es ? "Proyecto gestionado por D/S Studio" : "Project managed by D/S Studio")}</p>
-              <div className="mt-auto grid grid-cols-2 gap-4 border-t border-slate-100 pt-6 dark:border-white/10">
-                <div><p className="text-xs text-slate-500">{es ? "Inicio" : "Start"}</p><p className="mt-1 text-sm font-semibold">{dateLabel(project.starts_on, lang)}</p></div>
-                <div><p className="text-xs text-slate-500">{es ? "Entrega" : "Due"}</p><p className="mt-1 text-sm font-semibold">{dateLabel(project.due_on, lang)}</p></div>
-                <div><p className="text-xs text-slate-500">{es ? "Presupuesto estimado" : "Estimated budget"}</p><p className="mt-1 text-lg font-bold">{moneyLabel(project.estimated_budget, project.currency, lang)}</p></div>
-                <div className="flex items-end justify-end text-sm font-semibold text-blue-600">{es ? "Abrir proyecto →" : "Open project →"}</div>
-              </div>
-            </Link>
-          ))}
-        </section>
-      </div>
-    </main>
-  );
+  const {data:{user},error} = await supabase.auth.getUser();
+  if (error || !user) redirect(`/${lang}/portal/login`);
+  const [verified,role] = await Promise.all([supabase.rpc("ds_is_verified_user"),supabase.rpc("ds_current_role")]);
+  if (!verified.error && verified.data === true && !role.error && role.data === "admin") redirect(`/${lang}/portal/admin/dashboard`);
+  if (verified.error || verified.data !== true || role.error || role.data !== "client") return <main className="flex min-h-dvh items-center justify-center p-6"><div className="w-full max-w-sm rounded-2xl border p-6"><h1 className="text-xl font-bold">{es ? "Acceso no disponible" : "Access unavailable"}</h1><SignOutButton lang={lang}/></div></main>;
+  const [profile,projectsResult] = await Promise.all([
+    supabase.from("profiles").select("id, full_name").eq("id",user.id).single(),
+    supabase.from("projects").select("id, name, description, status, service_type, currency, company_id, created_at").order("created_at",{ascending:false}),
+  ]);
+  const projects = projectsResult.data ?? [];
+  const query = await searchParams;
+  if (!projectsResult.error && !profile.error && projects.length === 1 && query.select !== "1") redirect(`/${lang}/portal/projects/${projects[0].id}`);
+  const name = profile.data?.full_name || user.email || "Client";
+  const firstName = name.trim().split(/\s+/)[0];
+  return <PortalShell lang={lang} name={name} role="client" showNotifications={true}>
+    <div className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-8 sm:py-10">
+      <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">D/S Studio · {es ? "Tus proyectos" : "Your projects"}</p>
+      <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">{es ? `¡Qué gusto verte de nuevo, ${firstName}!` : `Great to see you again, ${firstName}!`}</h1>
+      <p className="mt-3 text-slate-500 dark:text-slate-400">{es ? "Consulta tus proyectos desde un solo lugar." : "View your projects from one place."}</p>
+      <section id="projects" className="mt-8 scroll-mt-20">
+        {projectsResult.error || profile.error ? <p role="alert" className="rounded-xl border border-red-200 p-5 text-red-600">{es ? "No pudimos cargar tus datos. Intenta nuevamente." : "Unable to load your data. Please try again."}</p> : projects.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-white/10 dark:bg-[#151E2B]"><FolderKanban className="mx-auto mb-4 text-blue-600" size={32}/><h2 className="font-semibold">{es ? "Aún no tienes proyectos asignados" : "No projects assigned yet"}</h2></div> : <>
+          <p className="mb-4 text-sm text-slate-500">{projects.length} {es ? (projects.length === 1 ? "proyecto disponible" : "proyectos disponibles") : (projects.length === 1 ? "available project" : "available projects")}</p>
+          <div className="grid gap-5 xl:grid-cols-2">{projects.map(project => <Link key={project.id} href={`/${lang}/portal/projects/${project.id}`} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-400 sm:p-7 dark:border-white/10 dark:bg-[#151E2B]">
+            <div className="flex items-start justify-between gap-3"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xl font-bold text-blue-600 dark:bg-blue-500/15">{project.name.slice(0,2).toUpperCase()}</span><span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">{labels[project.status]?.[es?0:1] ?? project.status}</span></div>
+            <h2 className="mt-5 break-words text-xl font-bold">{project.name}</h2><p className="mt-2 text-sm text-blue-600">{project.service_type}</p><p className="mt-3 break-words text-sm text-slate-500 dark:text-slate-400">{project.description}</p>
+            <div className="mt-6 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-sm dark:border-white/10"><div><p className="text-slate-500">{es?"Creado el":"Created on"}</p><p className="font-semibold">{new Intl.DateTimeFormat(es?"es-CO":"en-CA",{dateStyle:"medium",timeZone:"America/Edmonton"}).format(new Date(project.created_at))}</p></div><div><p className="text-slate-500">{es?"Moneda":"Currency"}</p><p className="font-semibold">{project.currency}</p></div></div>
+            <span className="mt-5 flex items-center justify-end gap-2 text-sm font-semibold text-blue-600">{es?"Abrir proyecto":"Open project"}<ArrowRight size={16}/></span>
+          </Link>)}</div></>}
+      </section>
+    </div>
+  </PortalShell>;
 }

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -9,7 +8,8 @@ import { usePortalTheme } from "@/frontend/components/portal/PortalThemeProvider
 
 type Props = {
   lang: "en" | "es";
-  hasError: boolean;
+  errorCode?: string;
+  errorReason?: string;
   registered?: boolean;
 };
 
@@ -49,14 +49,31 @@ const initialValues: Values = {
 
 export default function PortalLoginExperience({
   lang,
-  hasError,
+  errorCode,
+  errorReason,
   registered = false,
 }: Props) {
   const es = lang === "es";
+  const [dismissError, setDismissError] = useState(false);
+  const messages: Record<string, [string, string]> = {
+    invalid: ["Correo o contraseña incorrectos. Si solicitaste un cambio de correo, completa ambas confirmaciones.", "Incorrect email or password. If you requested an email change, complete both confirmations."],
+    unverified: ["Verifica tu correo antes de iniciar sesión.", "Verify your email before signing in."],
+    rate_limit: ["Demasiados intentos. Espera unos minutos e inténtalo de nuevo.", "Too many attempts. Wait a few minutes and try again."],
+    access: ["No se pudo validar el acceso a tu cuenta. Contacta con D/S Studio.", "Your account access could not be verified. Contact D/S Studio."],
+    first_name: ["Revisa tu nombre.", "Check your first name."],
+    last_name: ["Revisa tu apellido.", "Check your last name."],
+    phone: ["Revisa tu teléfono.", "Check your phone number."],
+    email: ["Revisa tu correo electrónico.", "Check your email address."],
+    password: ["La contraseña no cumple los requisitos.", "The password does not meet the requirements."],
+    confirmation: ["Las contraseñas no coinciden.", "Passwords do not match."],
+    auth: ["No pudimos completar la operación. Inténtalo de nuevo.", "Unable to complete the request. Try again."],
+  };
+  const messageKey = errorCode === "signup" ? errorReason : errorCode;
+  const errorMessage = (messageKey && Object.hasOwn(messages, messageKey) ? messages[messageKey] : messages.auth)[es ? 0 : 1];
 
   const { theme, toggleTheme, mounted } = usePortalTheme();
 
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup">(errorCode === "signup" ? "signup" : "login");
 
   const [values, setValues] = useState<Values>(initialValues);
 
@@ -79,7 +96,7 @@ export default function PortalLoginExperience({
   const [pasteBlocked, setPasteBlocked] = useState(false);
 
   const passwordChecks = [
-    values.password.length >= 8,
+    values.password.length >= 8 && new TextEncoder().encode(values.password).length <= 72,
     /[A-Z]/.test(values.password),
     /[a-z]/.test(values.password),
     /[0-9]/.test(values.password),
@@ -155,6 +172,7 @@ export default function PortalLoginExperience({
 
   const changeMode = (next: "login" | "signup") => {
     setMode(next);
+    setDismissError(true);
     setTouched({});
     setPasteBlocked(false);
     setShowPassword(false);
@@ -315,7 +333,7 @@ export default function PortalLoginExperience({
       {/* CINEMATIC BACKGROUND */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 bg-cover bg-center lg:bg-[position:35%_center]"
+        className="pointer-events-none fixed inset-0 -z-10 lg:absolute bg-cover bg-center lg:bg-[position:35%_center]"
         style={{
           backgroundImage: `url("${PHOTO}")`,
         }}
@@ -330,36 +348,36 @@ export default function PortalLoginExperience({
         preload="auto"
         poster={PHOTO}
         onLoadedData={() => setVideoReady(true)}
-        className={`pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover transition-opacity duration-700 ${
+        className={`pointer-events-none fixed inset-0 -z-10 lg:absolute h-full w-full object-cover transition-opacity duration-700 ${
           videoReady ? "opacity-100" : "opacity-0"
         }`}
       >
         <source src={VIDEO} type="video/mp4" />
       </video>
 
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#020713]/80 via-[#030918]/30 to-[#050712]/40" />
+      <div className="pointer-events-none fixed inset-0 -z-10 lg:absolute bg-gradient-to-r from-[#020713]/80 via-[#030918]/30 to-[#050712]/40" />
 
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[#020713]/45 via-transparent to-[#020713]/75" />
+      <div className="pointer-events-none fixed inset-0 -z-10 lg:absolute bg-gradient-to-b from-[#020713]/45 via-transparent to-[#020713]/75" />
 
       <div className="mx-auto flex min-h-dvh w-full max-w-[1900px] flex-col lg:flex-row">
         {/* LEFT PANEL */}
-        <section className="flex min-h-[300px] flex-1 flex-col justify-between px-7 pb-9 pt-8 sm:px-12 lg:min-h-dvh lg:px-[5.5%] lg:pb-16 lg:pt-12">
+        <section className="flex shrink-0 flex-col justify-between px-4 pb-4 pt-5 sm:px-12 lg:flex-1 lg:min-h-dvh lg:px-[5.5%] lg:pb-16 lg:pt-12">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <Link
               href={`/${lang}`}
-              className="inline-flex items-center gap-3"
+              className="inline-flex items-center gap-2 lg:gap-3"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#101827] text-lg font-bold text-[#60a5fa]">
+              <span className="flex h-9 w-9 lg:h-12 lg:w-12 items-center justify-center rounded-xl bg-[#101827] text-lg font-bold text-[#60a5fa]">
                 D/S
               </span>
 
-              <span className="text-[25px] font-semibold tracking-tight">
+              <span className="text-xl lg:text-[25px] font-semibold tracking-tight">
                 Studio
                 <span className="text-blue-400">.</span>
               </span>
             </Link>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 lg:gap-3">
               {/* DARK MODE */}
               <button
                 type="button"
@@ -412,7 +430,7 @@ export default function PortalLoginExperience({
           </header>
 
           {/* HERO CONTENT */}
-          <div className="mt-14 max-w-[710px]">
+          <div className="hidden lg:block mt-14 max-w-[710px]">
             <p className="mb-5 text-xs font-semibold uppercase tracking-[0.28em] text-blue-300">
               D/S Studio · Digital Experiences
             </p>
@@ -465,8 +483,8 @@ export default function PortalLoginExperience({
         </section>
 
         {/* AUTH PANEL */}
-        <section className="flex w-full shrink-0 items-center justify-center bg-white px-7 py-12 text-[#171b24] dark:bg-[#151e2b] dark:text-white sm:px-12 lg:my-[18px] lg:mr-[18px] lg:w-[min(44.4%,742px)] lg:rounded-[22px] lg:px-12">
-          <div className="w-full max-w-[555px]">
+        <section className="flex w-full flex-1 items-center justify-center px-4 py-5 sm:px-8 lg:my-[18px] lg:mr-[18px] lg:w-[min(44.4%,742px)] lg:flex-none lg:shrink-0 lg:rounded-[22px] lg:bg-white lg:px-12 lg:py-12 lg:dark:bg-[#151e2b] text-[#171b24] dark:text-white">
+          <div className="w-full max-w-[555px] rounded-[22px] bg-white px-5 py-7 shadow-xl dark:bg-[#151e2b] sm:px-8 lg:rounded-none lg:bg-transparent lg:p-0 lg:shadow-none lg:dark:bg-transparent">
             <p className="mb-4 text-xs font-semibold uppercase tracking-[0.22em] text-blue-600">
               D/S Studio
             </p>
@@ -705,6 +723,17 @@ export default function PortalLoginExperience({
                   )}
               </div>
 
+              {mode === "login" && (
+                <div className="flex justify-end">
+                  <Link
+                    href={`/${lang}/auth/forgot-password`}
+                    className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-300"
+                  >
+                    {es ? "¿Olvidaste tu contraseña?" : "Forgot your password?"}
+                  </Link>
+                </div>
+              )}
+
               {/* CONFIRM PASSWORD */}
               {mode === "signup" && (
                 <div>
@@ -861,14 +890,12 @@ export default function PortalLoginExperience({
               )}
 
               {/* AUTH ERROR */}
-              {hasError && (
+              {errorCode && !dismissError && (
                 <p
                   role="alert"
                   className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-400/30 dark:bg-red-500/10 dark:text-red-300"
                 >
-                  {es
-                    ? "No pudimos completar la operación. Revisa los datos e inténtalo de nuevo."
-                    : "Unable to complete the request. Check your details and try again."}
+                  {errorMessage}
                 </p>
               )}
 
@@ -1003,8 +1030,9 @@ export default function PortalLoginExperience({
         }
 
         @media (max-width: 1023px) {
-          .ds-login section:last-child {
-            border-radius: 24px 24px 0 0;
+          .ds-login .ds-auth-input {
+            font-size: 16px;
+            height: 52px;
           }
         }
 

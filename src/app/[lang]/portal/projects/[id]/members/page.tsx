@@ -1,4 +1,3 @@
-
 import { Suspense } from "react";
 import { connection } from "next/server";
 
@@ -8,6 +7,8 @@ import {
 } from "@/backend/projects/workspace";
 
 import MembersView from "@/frontend/components/portal/project/MembersView";
+
+export const instant = false;
 
 async function MembersContent({ params }: Props) {
   await connection();

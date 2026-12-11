@@ -8,13 +8,13 @@ export const instant = false;
 
 type Props = {
   params: Promise<{ lang: string }>;
-  searchParams: Promise<{ error?: string; registered?: string }>;
+  searchParams: Promise<{ error?: string; reason?: string; registered?: string }>;
 };
 
 export default async function LoginPage({ params, searchParams }: Props) {
   await connection();
   const { lang } = await params;
-  const { error, registered } = await searchParams;
+  const { error, reason, registered } = await searchParams;
   if (!isLocale(lang)) redirect("/en/portal/login");
 
   const supabase = await createClient();
@@ -24,7 +24,8 @@ export default async function LoginPage({ params, searchParams }: Props) {
   return (
     <PortalLoginExperience
       lang={lang}
-      hasError={Boolean(error)}
+      errorCode={error}
+      errorReason={reason}
       registered={registered === "1"}
     />
   );

@@ -1,5 +1,5 @@
-
 import Link from "next/link";
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
@@ -15,7 +15,7 @@ type Props = {
   searchParams: Promise<{ error?: string }>;
 };
 
-export default async function NewProjectPage({
+async function NewProjectContent({
   params,
   searchParams,
 }: Props) {
@@ -40,80 +40,72 @@ export default async function NewProjectPage({
     redirect(`/${lang}/portal/login`);
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("full_name, role")
-    .eq("id", user.id)
-    .single();
+  const [verification, role] = await Promise.all([
+    supabase.rpc("ds_is_verified_user"),
+    supabase.rpc("ds_current_role"),
+  ]);
 
-  if (profileError || profile?.role !== "admin") {
+  if (
+    verification.error ||
+    verification.data !== true ||
+    role.error ||
+    role.data !== "admin"
+  ) {
     redirect(`/${lang}/portal/dashboard`);
   }
 
-  const [adminsResult, notificationsResult] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, full_name")
-      .eq("role", "admin")
-      .order("full_name"),
+  const [profileResult, companiesResult, adminsResult] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("id", user.id)
+        .single(),
 
-    supabase
-      .from("notifications")
-      .select(
-        "id, project_id, meeting_id, event_type, payload, created_at, read_at",
-      )
-      .eq("recipient_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+      supabase
+        .from("companies")
+        .select("id, name, city")
+        .order("name"),
+      supabase.rpc("ds_list_project_admin_directory"),
+    ]);
 
-  const notifications = (notificationsResult.data ?? []).map((item) => ({
-    ...item,
-    payload: (
-      item.payload &&
-      typeof item.payload === "object" &&
-      !Array.isArray(item.payload)
-        ? item.payload
-        : null
-    ) as {
-      project_name?: string;
-      actor_name?: string;
-      task_title?: string;
-      assignee_name?: string | null;
-      due_on?: string | null;
-      status?: string;
-      meeting_title?: string;
-      meeting_status?: string;
-      confirmed_start_at?: string | null;
-      confirmed_end_at?: string | null;
-      proposal_id?: string;
-      action_details?: {
-        proposal_type?: string;
-        result?: string;
-      };
-    } | null,
+  if (profileResult.error || !profileResult.data) {
+    redirect(`/${lang}/portal/dashboard`);
+  }
+
+  const companies = companiesResult.data ?? [];
+  const administrators = await Promise.all((adminsResult.data ?? []).map(async a => {
+    const path = a.avatar_url;
+    const signed = path && path.startsWith(`${a.id}/`) && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/.test(path) ? await supabase.storage.from("ds-profile-avatars").createSignedUrl(path, 300) : null;
+    return {id: a.id, full_name: a.full_name, avatarUrl: signed?.data?.signedUrl ?? null};
   }));
 
   return (
     <PortalShell
       lang={lang}
-      name={profile.full_name || user.email || "D/S Studio"}
+      name={
+        profileResult.data.full_name ||
+        user.email ||
+        "D/S Studio"
+      }
       role="admin"
-      notifications={notifications}
-      showNotifications={!notificationsResult.error}
+      notifications={[]}
+      showNotifications={false}
     >
       <main className="min-w-0 overflow-x-clip">
         <header className="border-b border-slate-200 bg-white px-5 py-6 dark:border-white/10 dark:bg-[#151E2B] sm:px-8">
           <Link
-            href={`/${lang}/portal/dashboard#projects`}
+            href={`/${lang}/portal/admin/dashboard#projects`}
             className="text-sm font-medium text-blue-600 hover:underline"
           >
-            ← {es ? "Volver a proyectos" : "Back to projects"}
+            Ã¢â€ Â {es ? "Volver a proyectos" : "Back to projects"}
           </Link>
 
           <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.22em] text-blue-600">
             D/S Studio ·{" "}
-            {es ? "Gestión de proyectos" : "Project management"}
+            {es
+              ? "Gestión de proyectos"
+              : "Project management"}
           </p>
 
           <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -122,30 +114,50 @@ export default async function NewProjectPage({
 
           <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
             {es
-              ? "Configura el cliente, el presupuesto inicial, la planificación y el equipo."
-              : "Set up the client, initial budget, schedule and project team."}
+              ? "Configura la empresa, el servicio, el alcance y el presupuesto inicial."
+              : "Set up the company, service, scope and initial budget."}
           </p>
         </header>
 
         <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
-          {adminsResult.error || !adminsResult.data?.length ? (
+          {(companiesResult.error || adminsResult.error) ? (
             <div
               role="alert"
               className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
             >
               {es
-                ? "No se pudieron cargar los administradores."
-                : "Unable to load administrators."}
+                ? "No se pudieron cargar las empresas. Intenta nuevamente."
+                : "Unable to load companies. Please try again."}
             </div>
           ) : (
             <NewProjectForm
               lang={lang}
-              admins={adminsResult.data}
+              companies={companies}
+              administrators={administrators.filter(a => a.id !== user.id)}
+              administratorAvatarUrl={administrators.find(a => a.id === user.id)?.avatarUrl ?? null}
+              administratorName={
+                profileResult.data.full_name ||
+                "D/S Studio"
+              }
               error={error}
             />
           )}
         </div>
       </main>
     </PortalShell>
+  );
+}
+
+export default function NewProjectPage(props: Props) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-dvh items-center justify-center bg-[#F3F5F7] dark:bg-[#0B1018]">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-600/20 border-t-blue-600" />
+        </div>
+      }
+    >
+      <NewProjectContent {...props} />
+    </Suspense>
   );
 }

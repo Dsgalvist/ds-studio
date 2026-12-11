@@ -1,11 +1,11 @@
+﻿import {
+  Suspense,
+  type ReactNode,
+} from "react";
 
-import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 
 import ProjectShell from "@/frontend/components/portal/project/ProjectShell";
-import ClientProjectHome from "@/frontend/components/portal/client/ClientProjectHome";
-import { loadClientWorkspace } from "@/backend/projects/client-workspace";
-import MeetingsWorkspace from "./meetings/MeetingsWorkspace";
 
 import {
   loadProjectWorkspace,
@@ -17,6 +17,10 @@ export const instant = false;
 type LayoutProps = Props & {
   children: ReactNode;
 };
+
+// ============================================================
+// LOADING STATE
+// ============================================================
 
 function ProjectLoading() {
   return (
@@ -32,69 +36,19 @@ function ProjectLoading() {
   );
 }
 
+// ============================================================
+// AUTHORIZED PROJECT LAYOUT
+// ============================================================
+
 async function ProjectLayoutContent({
   children,
   params,
 }: LayoutProps) {
   await connection();
 
-  const data = await loadProjectWorkspace({ params });
-
-  if (!data.isAdmin) {
-    const client = await loadClientWorkspace(
-      data.id,
-      data.user.id,
-    );
-
-    return (
-      <ClientProjectHome
-        lang={data.lang}
-        projectId={data.id}
-        projectName={data.project.name}
-        name={data.profile.full_name || ""}
-        currentUserId={data.user.id}
-        project={data.project}
-        businessName={client.businessName}
-        logoUrl={client.logoUrl}
-        members={client.members}
-        tasks={client.tasks}
-        tasksError={client.tasksError}
-        notifications={data.shellNotifications}
-        notificationsAvailable={
-          !Boolean(data.notificationsResult?.error)
-        }
-        progress={
-          client.tasks
-            ? client.tasks.length
-              ? Math.round(
-                  (client.tasks.filter(
-                    (task) => task.status === "done",
-                  ).length /
-                    client.tasks.length) *
-                    100,
-                )
-              : 0
-            : null
-        }
-        agreedPrice={data.contractTotal}
-        receivedAmount={
-          data.hasFinancialError ? null : data.totalPaid
-        }
-        reportedHours={client.reportedHours}
-        charges={client.charges}
-        meetingsContent={
-          client.meetings ? (
-            <MeetingsWorkspace
-              projectId={data.id}
-              lang={data.lang as "es" | "en"}
-              data={client.meetings}
-            />
-          ) : null
-        }
-        meetingsError={client.meetingError}
-      />
-    );
-  }
+  const data = await loadProjectWorkspace({
+    params,
+  });
 
   return (
     <ProjectShell
@@ -102,17 +56,20 @@ async function ProjectLayoutContent({
       projectId={data.id}
       projectName={data.project.name}
       name={data.profile.full_name || "D/S Studio"}
+      avatarUrl={data.profileAvatarUrl}
       isAdmin={data.isAdmin}
       canManage={data.canManage}
-      notifications={data.shellNotifications}
-      showNotifications={
-        !Boolean(data.notificationsResult?.error)
-      }
+      notifications={[]}
+      showNotifications={true}
     >
       {children}
     </ProjectShell>
   );
 }
+
+// ============================================================
+// PROJECT LAYOUT
+// ============================================================
 
 export default function ProjectLayout({
   children,

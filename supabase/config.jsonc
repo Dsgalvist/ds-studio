@@ -186,11 +186,20 @@
     "enabled": true,
     // The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
     // in emails.
-    "site_url": "http://127.0.0.1:3000",
+    "site_url": "http://localhost:3000",
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["https://127.0.0.1:3000"],
+    "additional_redirect_urls": [
+      "http://localhost:3000/es/auth/confirm",
+      "http://localhost:3000/en/auth/confirm",
+      "http://127.0.0.1:3000/es/auth/confirm",
+      "http://127.0.0.1:3000/en/auth/confirm",
+      "http://localhost:3000/es/portal/profile",
+      "http://localhost:3000/en/portal/profile",
+      "http://127.0.0.1:3000/es/portal/profile",
+      "http://127.0.0.1:3000/en/portal/profile"
+    ],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.
@@ -209,10 +218,10 @@
     // Allow/disallow testing manual linking of accounts
     "enable_manual_linking": false,
     // Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-    "minimum_password_length": 6,
+    "minimum_password_length": 8,
     // Passwords that do not meet the following requirements will be rejected as weak. Supported values
     // are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
-    "password_requirements": "",
+    "password_requirements": "lower_upper_letters_digits_symbols",
 
     // Configure passkey sign-ins.
     // "passkey": {
@@ -258,14 +267,14 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": false,
+      "enable_confirmations": true,
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
-      "secure_password_change": false,
+      "secure_password_change": true,
       // If enabled, users will need to provide their current password to change their password, unless
       // they signed in with a one-time password, magic link, or recovery link.
-      // "require_current_password": true,
+      "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
-      "max_frequency": "1s",
+      "max_frequency": "60s",
       // Number of characters used in the email OTP.
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
@@ -282,13 +291,24 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      "template": {
+        "invite": {
+          "subject": "Your invitation / Tu invitación",
+          "content_path": "./supabase/templates/invite.html"
+        },
+        "confirmation": {
+          "subject": "Confirm your account / Confirma tu cuenta",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your password / Recupera tu contraseña",
+          "content_path": "./supabase/templates/recovery.html"
+        },
+        "email_change": {
+          "subject": "Confirm email change / Confirma el cambio de correo",
+          "content_path": "./supabase/templates/email_change.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -452,8 +472,8 @@
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.
-    // `per_worker` (default) — enables hot reload during local development.
-    // `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
+    // `per_worker` (default) â€” enables hot reload during local development.
+    // `oneshot` â€” fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
     "policy": "per_worker",
     // Port to attach the Chrome inspector for debugging edge functions.
     "inspector_port": 8083,

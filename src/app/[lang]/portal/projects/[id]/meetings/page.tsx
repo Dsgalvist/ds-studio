@@ -1,35 +1,48 @@
-
 import { Suspense } from "react";
 import { connection } from "next/server";
 
-import { getProjectMeetings } from "@/backend/meetings/queries";
+import {
+  loadProjectWorkspace,
+  type Props,
+} from "@/backend/projects/workspace";
+
+import { loadProjectMeetings } from "@/backend/meetings/queries";
+
 import MeetingsWorkspace from "./MeetingsWorkspace";
 
-type Props = {
-  params: Promise<{
-    lang: string;
-    id: string;
-  }>;
-};
+export const instant = false;
 
-type Locale = "es" | "en";
-
-async function MeetingsContent({
-  params,
-}: Props) {
-  // Todo el contenido dinámico queda dentro de Suspense.
+async function MeetingsContent({ params }: Props) {
   await connection();
 
-  const { lang, id } = await params;
-  const locale: Locale = lang === "en" ? "en" : "es";
+  const workspace = await loadProjectWorkspace({
+    params,
+  });
 
-  const data = await getProjectMeetings(id);
+  const result = await loadProjectMeetings(
+    workspace.project.id,
+  );
+
+  if (!result.ok) {
+    return (
+      <div className="mx-auto w-full max-w-6xl px-4 py-6">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+        >
+          {workspace.es
+            ? "No se pudieron cargar las reuniones del proyecto. Intenta nuevamente."
+            : "Unable to load project meetings. Please try again."}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <MeetingsWorkspace
-      projectId={id}
-      lang={locale}
-      data={data}
+      projectId={workspace.project.id}
+      lang={workspace.es ? "es" : "en"}
+      data={result.data}
     />
   );
 }
@@ -68,7 +81,9 @@ function MeetingsLoading() {
   );
 }
 
-export default function MeetingsPage({ params }: Props) {
+export default function MeetingsPage({
+  params,
+}: Props) {
   return (
     <Suspense fallback={<MeetingsLoading />}>
       <MeetingsContent params={params} />

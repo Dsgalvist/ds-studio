@@ -1,83 +1,108 @@
-import type { AdditionalCharge, FinancePayment, FinanceSummary } from "./types";
+import type { FinanceCurrency, FinanceLanguage } from "./types";
 
 export function finiteMoney(value: number | string | null | undefined): number {
-  if (value === null || value === undefined || value === "") {
-    throw new Error("Missing monetary value");
+  if (value === null || value === undefined || String(value).trim() === "") {
+    throw new Error("Missing monetary value.");
   }
 
   const result = Number(value);
 
   if (!Number.isFinite(result) || result < 0) {
-    throw new Error("Invalid monetary value");
+    throw new Error("Invalid monetary value.");
   }
 
   return result;
 }
 
-function sumAmounts(items: Array<{ amount: number | string }>): number {
-  return items.reduce((sum, item) => sum + finiteMoney(item.amount), 0);
-}
-
-function progress(paid: number, total: number | null): number | null {
-  if (total === null) return null;
-
-  if (total === 0) {
-    return paid === 0 ? 0 : 100;
-  }
-
-  return Math.min(100, Math.max(0, (paid / total) * 100));
-}
-
-export function calculateProjectFinance(input: {
-  initialBudget: number | string | null;
-  charges: AdditionalCharge[];
-  payments: FinancePayment[];
-  contractTotal?: number | string | null;
-}): FinanceSummary {
-  const initialBudget =
-    input.initialBudget === null ? null : finiteMoney(input.initialBudget);
-
-  const additionsTotal = sumAmounts(
-    input.charges.filter((charge) => charge.status === "active"),
-  );
-
-  const totalPaid = sumAmounts(input.payments);
-
-  const updatedBudget =
-    initialBudget === null ? null : initialBudget + additionsTotal;
-
-  const contractTotal =
-    input.contractTotal === null || input.contractTotal === undefined
-      ? null
-      : finiteMoney(input.contractTotal);
-
-  return {
-    initialBudget,
-    additionsTotal,
-    updatedBudget,
-    totalPaid,
-
-    estimatedBalance: updatedBudget === null ? null : updatedBudget - totalPaid,
-
-    estimatedPaymentProgress: progress(totalPaid, updatedBudget),
-
-    contractTotal,
-
-    contractualBalance:
-      contractTotal === null ? null : contractTotal - totalPaid,
-
-    contractualPaymentProgress: progress(totalPaid, contractTotal),
-  };
-}
-
 export function formatFinanceMoney(
   amount: number,
-  currency: string,
-  lang: "es" | "en",
+  currency: FinanceCurrency,
+  lang: FinanceLanguage,
 ): string {
+  if (!Number.isFinite(amount)) {
+    return "—";
+  }
+
   return new Intl.NumberFormat(lang === "es" ? "es-CO" : "en-CA", {
     style: "currency",
     currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2,
+    currencyDisplay: "code",
+    minimumFractionDigits:
+      currency === "COP" && Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
   }).format(amount);
+}
+
+export function formatFinanceDate(
+  value: string | null | undefined,
+  lang: FinanceLanguage,
+): string {
+  if (!value) return "—";
+
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value,
+  );
+
+  if (!Number.isFinite(date.getTime())) {
+    return "—";
+  }
+
+  return new Intl.DateTimeFormat(lang === "es" ? "es-CO" : "en-CA", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export function formatFinancePercentage(
+  value: number | null | undefined,
+  lang: FinanceLanguage,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+
+  return `${new Intl.NumberFormat(lang === "es" ? "es-CO" : "en-CA", {
+    maximumFractionDigits: 2,
+  }).format(value)}%`;
+}
+
+export function financeProgressWidth(
+  percentage: number | null | undefined,
+): number {
+  if (
+    percentage === null ||
+    percentage === undefined ||
+    !Number.isFinite(percentage)
+  ) {
+    return 0;
+  }
+
+  return Math.min(100, Math.max(0, percentage));
+}
+
+export function collectionStatusLabel(
+  status: string,
+  lang: FinanceLanguage,
+): string {
+  const es = lang === "es";
+
+  switch (status) {
+    case "no_budget":
+      return es ? "Sin presupuesto" : "No budget";
+
+    case "unpaid":
+      return es ? "Sin pagos" : "Unpaid";
+
+    case "partially_paid":
+      return es ? "Pago parcial" : "Partially paid";
+
+    case "paid":
+      return es ? "Pagado" : "Paid";
+
+    case "overpaid":
+      return es ? "Saldo a favor" : "Overpaid";
+
+    default:
+      return es ? "Desconocido" : "Unknown";
+  }
 }

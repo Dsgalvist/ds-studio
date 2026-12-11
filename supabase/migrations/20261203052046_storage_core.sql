@@ -290,7 +290,12 @@ SELECT COUNT(*),
     ) INTO v_functions,
     v_ds_functions
 FROM pg_catalog.pg_proc AS p
-WHERE p.pronamespace = 'public'::pg_catalog.regnamespace;
+WHERE p.pronamespace = 'public'::pg_catalog.regnamespace -- Supabase Cloud manages this event-trigger helper.
+    AND NOT (
+        p.proname = 'rls_auto_enable'
+        AND p.pronargs = 0
+        AND p.prorettype = 'pg_catalog.event_trigger'::pg_catalog.regtype
+    );
 SELECT COUNT(*) INTO v_policies
 FROM pg_catalog.pg_policies
 WHERE schemaname = 'public';
