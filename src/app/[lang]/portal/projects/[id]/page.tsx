@@ -1,5 +1,6 @@
 import { Building2, ListTodo, CalendarDays, Users, Wallet, Clock, PackageCheck, CheckCircle2, MinusCircle } from "lucide-react";
 import Link from "next/link";
+import ProjectStatusControl from "@/frontend/components/portal/project/ProjectStatusControl";
 import ProjectEditForm from "@/frontend/components/portal/project/ProjectEditForm";
 
 import { Suspense } from "react";
@@ -162,11 +163,14 @@ async function OverviewContent({
             </p>
           </div>
 
+          <div className="flex flex-col items-end gap-1">
           <span
             className={`rounded-full border px-4 py-2 text-xs font-semibold ${statusStyles[project.status]}`}
           >
             {es ? status.es : status.en}
           </span>
+            {data.canManage && <ProjectStatusControl key={`${id}:${project.status}`} lang={lang} projectId={id} current={project.status} options={(["lead", "pending", "active", "on_hold", "completed", "cancelled"] as const).map(value => ({ value, label: es ? statusLabels[value].es : statusLabels[value].en }))} />}
+          </div>
         </div>
 
         <div className="grid items-center gap-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))" }}>

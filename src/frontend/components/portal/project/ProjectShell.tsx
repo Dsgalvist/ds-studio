@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createClient } from "@/frontend/lib/supabase/client";
 import Link from "next/link";
 import { LayoutDashboard, ListTodo, PackageCheck, CalendarDays, Users, Wallet, Clock, ArrowLeft, Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -14,6 +15,8 @@ import SignOutButton from "@/frontend/components/portal/SignOutButton";
 type Props = {
   lang: string;
   projectId: string;
+  currentUserId: string;
+  presenceMemberIds: string[];
   projectName: string;
   name: string;
   avatarUrl?: string | null;
@@ -79,9 +82,73 @@ const sections = [
 
 type Section = (typeof sections)[number];
 
+type PresenceStatus = "online" | "offline" | "unknown";
+const PresenceContext = createContext<Record<string, PresenceStatus>>({});
+
+export function MemberPresenceBadge({ userId, active, lang }: { userId: string; active: boolean; lang: string }) {
+  const status = useContext(PresenceContext)[userId] ?? "unknown";
+  const es = lang === "es";
+  const label = !active ? (es ? "Revocado" : "Revoked") : status === "online" ? (es ? "En línea" : "Online") : status === "offline" ? (es ? "Desconectado" : "Offline") : (es ? "Estado no disponible" : "Status unavailable");
+  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${!active ? "bg-rose-500/10 text-rose-600 dark:text-rose-300" : status === "online" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-400"}`}><span className={`h-1.5 w-1.5 rounded-full ${!active ? "bg-rose-400" : status === "online" ? "bg-emerald-400" : "bg-slate-400"}`} />{label}</span>;
+}
+
+function ProjectPresence({ projectId, currentUserId, memberIds, children }: { projectId: string; currentUserId: string; memberIds: string[]; children: ReactNode }) {
+  const [states, setStates] = useState<Record<string, PresenceStatus>>({});
+  const idsKey = [...new Set(memberIds)].sort().join(",");
+  useEffect(() => {
+    const supabase = createClient();
+    const ids = idsKey.split(",").filter(Boolean);
+    let stopped = false;
+    let generation = 0;
+    let channels: ReturnType<typeof supabase.channel>[] = [];
+    let renewing = false;
+    const clear = async () => {
+      const old = channels;
+      channels = [];
+      await Promise.allSettled(old.map(channel => supabase.removeChannel(channel)));
+    };
+    const renew = async () => {
+      if (stopped || renewing) return;
+      renewing = true;
+      const run = ++generation;
+      setStates({});
+      try {
+        await clear();
+        const { data: allowed, error } = await supabase.rpc("ds_is_project_member", { p_project_id: projectId });
+        if (stopped || run !== generation || error || allowed !== true || !ids.includes(currentUserId)) return;
+        for (const id of ids) {
+          const channel = supabase.channel(`ds-presence:${projectId}:${id}`, { config: { private: true } });
+          channels.push(channel);
+          const update = (status: PresenceStatus) => { if (!stopped && run === generation) setStates(previous => ({ ...previous, [id]: status })); };
+          channel.on("presence", { event: "sync" }, () => {
+            update(Object.values(channel.presenceState()).some(entries => entries.length > 0) ? "online" : "offline");
+          }).subscribe(async status => {
+            if (stopped || run !== generation) return;
+            if (status === "SUBSCRIBED") {
+              if (id === currentUserId) {
+                try { if (await channel.track({ connected: true }) !== "ok") update("unknown"); } catch { update("unknown"); }
+              }
+            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") update("unknown");
+          });
+        }
+      } catch { if (!stopped && run === generation) setStates({}); }
+      finally { renewing = false; }
+    };
+    void renew();
+    const timer = window.setInterval(() => { void renew(); }, 120_000);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === "SIGNED_OUT") { stopped = true; ++generation; setStates({}); void clear(); }
+    });
+    return () => { stopped = true; ++generation; window.clearInterval(timer); subscription.unsubscribe(); void clear(); };
+  }, [projectId, currentUserId, idsKey]);
+  return <PresenceContext.Provider value={states}>{children}</PresenceContext.Provider>;
+}
+
 export default function ProjectShell({
   lang,
   projectId,
+  currentUserId,
+  presenceMemberIds,
   projectName,
   name,
   avatarUrl,
@@ -352,7 +419,7 @@ export default function ProjectShell({
             </div>
           </div>
 
-          {children}
+          <ProjectPresence projectId={projectId} currentUserId={currentUserId} memberIds={presenceMemberIds}>{children}</ProjectPresence>
         </main>
       </div>
 

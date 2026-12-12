@@ -1,4 +1,4 @@
-﻿
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -398,6 +398,9 @@ isOneToOne: false
                            },
 "ds_can_manage_company_logo":
 { Args: { "p_company_id": string }; Returns: boolean
+                           },
+"ds_can_read_project_presence":
+{ Args: { "p_topic": string }; Returns: boolean
                            },
 "ds_can_view_company":
 { Args: { "p_company_id": string }; Returns: boolean

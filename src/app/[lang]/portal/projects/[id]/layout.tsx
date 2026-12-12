@@ -62,6 +62,8 @@ async function ProjectLayoutContent({
     <ProjectShell
       lang={data.lang}
       projectId={data.id}
+      currentUserId={data.user.id}
+      presenceMemberIds={data.errors.members ? [] : data.members.filter(member => member.is_active).map(member => member.user_id)}
       projectName={`${data.company?.name ?? (data.es ? "Empresa" : "Company")} · ${data.project.currency}`}
       showDashboardLink={showDashboardLink}
       name={data.profile.full_name || "D/S Studio"}

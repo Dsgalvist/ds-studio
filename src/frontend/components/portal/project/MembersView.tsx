@@ -1,3 +1,4 @@
+import { MemberPresenceBadge } from "./ProjectShell";
 import {
   initials,
   panel,
@@ -31,6 +32,7 @@ function MemberCard({
   member,
   avatarUrl,
   lastSignIn,
+  companyName,
   index,
   lang,
   projectId,
@@ -40,6 +42,7 @@ function MemberCard({
   member: Member;
   avatarUrl?: string | null;
   lastSignIn?: string | null;
+  companyName: string;
   index: number;
   lang: string;
   projectId: string;
@@ -57,8 +60,8 @@ function MemberCard({
         ? "Administrador del proyecto"
         : "Project administrator"
       : es
-        ? "Representante del cliente"
-        : "Client representative";
+        ? `Representante de ${companyName}`
+        : `${companyName} representative`;
 
   return (
     <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-4 transition hover:border-blue-400/30 dark:border-white/10 dark:bg-[#141c26]">
@@ -73,29 +76,7 @@ function MemberCard({
           {avatarUrl ? <img src={avatarUrl} alt="" className="h-full w-full rounded-2xl object-cover" /> : initials(member.full_name)}
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${
-            member.is_active
-              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-400"
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              member.is_active
-                ? "bg-emerald-400"
-                : "bg-slate-400"
-            }`}
-          />
-
-          {member.is_active
-            ? es
-              ? "Activo"
-              : "Active"
-            : es
-              ? "Inactivo"
-              : "Inactive"}
-        </span>
+        <MemberPresenceBadge userId={member.user_id} active={member.is_active} lang={lang} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -120,7 +101,7 @@ function MemberCard({
         {roleLabel}
       </div>
 
-      <div className="mt-4 border-t border-slate-200 pt-3 dark:border-white/10">
+      {canManage && <div className="mt-4 border-t border-slate-200 pt-3 dark:border-white/10">
         {canManage && (
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             <p className="flex items-center gap-2"><Clock className="h-3.5 w-3.5 shrink-0" />{es ? "Último inicio de sesión" : "Last sign-in"}</p>
@@ -146,7 +127,7 @@ function MemberCard({
             )}
           </p>
         )}
-      </div>
+      </div>}
 
       {canManage && !isCurrentUser && (
         <div className="mt-4 border-t border-slate-200 pt-4 dark:border-white/10">
@@ -201,6 +182,8 @@ export default function MembersView({
     errors,
   } = data;
 
+  const companyName = data.company?.name ?? (es ? "la empresa" : "the company");
+
   const activeMembers = members.filter(
     (member) => member.is_active,
   );
@@ -226,6 +209,7 @@ export default function MembersView({
       member={member}
       avatarUrl={data.memberAvatars[member.user_id]}
       lastSignIn={lastSignIns[member.user_id]}
+      companyName={companyName}
       index={index}
       lang={lang}
       projectId={id}
@@ -372,8 +356,8 @@ export default function MembersView({
           icon={<Users className="h-5 w-5" />}
           title={
             es
-              ? "Representantes del cliente"
-              : "Client representatives"
+              ? `Representantes de ${companyName}`
+              : `${companyName} representatives`
           }
           subtitle={
             es
