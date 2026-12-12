@@ -11,7 +11,7 @@ import {
   UserRound,
   UserPlus,
   UserMinus,
-  UserCheck,
+  Clock,
 } from "lucide-react";
 
 import MemberAccessForm from "./MemberAccessForm";
@@ -24,11 +24,13 @@ type Member = Workspace["members"][number];
 
 type MembersViewProps = {
   data: Workspace;
+  lastSignIns?: Record<string, string | null>;
 };
 
 function MemberCard({
   member,
   avatarUrl,
+  lastSignIn,
   index,
   lang,
   projectId,
@@ -37,6 +39,7 @@ function MemberCard({
 }: {
   member: Member;
   avatarUrl?: string | null;
+  lastSignIn?: string | null;
   index: number;
   lang: string;
   projectId: string;
@@ -118,27 +121,16 @@ function MemberCard({
       </div>
 
       <div className="mt-4 border-t border-slate-200 pt-3 dark:border-white/10">
-        <span
-          className={`inline-flex items-center gap-2 text-[11px] ${
-            member.is_active
-              ? "text-emerald-700 dark:text-emerald-300"
-              : "text-slate-500 dark:text-slate-400"
-          }`}
-        >
-          {member.is_active ? (
-            <UserCheck className="h-3.5 w-3.5" />
-          ) : (
-            <UserMinus className="h-3.5 w-3.5" />
-          )}
-
-          {member.is_active
-            ? es
-              ? "Membresía habilitada (requiere cuenta verificada)"
-              : "Membership enabled (verified account required)"
-            : es
-              ? "Acceso revocado"
-              : "Access revoked"}
-        </span>
+        {canManage && (
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="flex items-center gap-2"><Clock className="h-3.5 w-3.5 shrink-0" />{es ? "Último inicio de sesión" : "Last sign-in"}</p>
+            <p className="mt-1 font-medium">{lastSignIn === null
+              ? (es ? "Nunca ha iniciado sesión" : "Never signed in")
+              : lastSignIn && Number.isFinite(Date.parse(lastSignIn))
+                ? new Intl.DateTimeFormat(es ? "es-CO" : "en-CA", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Edmonton" }).format(new Date(lastSignIn))
+                : (es ? "No disponible" : "Unavailable")}</p>
+          </div>
+        )}
 
         {member.assigned_at && (
           <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -197,6 +189,7 @@ function EmptyMembers({
 
 export default function MembersView({
   data,
+  lastSignIns = {},
 }: MembersViewProps) {
   const {
     es,
@@ -232,6 +225,7 @@ export default function MembersView({
       key={member.membership_id}
       member={member}
       avatarUrl={data.memberAvatars[member.user_id]}
+      lastSignIn={lastSignIns[member.user_id]}
       index={index}
       lang={lang}
       projectId={id}
@@ -290,7 +284,7 @@ export default function MembersView({
           accent="violet"
         />
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className={`grid gap-3 ${canManage ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
           {[
             {
               label: es
@@ -319,6 +313,12 @@ export default function MembersView({
               color:
                 "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
             },
+            ...(canManage ? [{
+              label: es ? "Accesos revocados" : "Revoked access",
+              value: inactiveMembers.length,
+              icon: UserMinus,
+              color: "bg-rose-500/10 text-rose-600 dark:text-rose-300",
+            }] : []),
           ].map((item) => (
             <div
               key={item.label}

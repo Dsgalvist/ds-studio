@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { LayoutDashboard, ListTodo, PackageCheck, CalendarDays, Users, Wallet, ShieldCheck, Clock, ArrowLeft, Menu, X } from "lucide-react";
+import { LayoutDashboard, ListTodo, PackageCheck, CalendarDays, Users, Wallet, Clock, ArrowLeft, Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import NotificationBell, {
@@ -69,13 +69,6 @@ const sections = [
     icon: Wallet,
   },
   {
-    id: "access",
-    path: "access",
-    es: "Acceso",
-    en: "Access",
-    icon: ShieldCheck,
-  },
-  {
     id: "hours",
     path: "hours",
     es: "Horas",
@@ -93,7 +86,6 @@ export default function ProjectShell({
   name,
   avatarUrl,
   isAdmin,
-  canManage,
   notifications = [],
   showNotifications = true,
   showDashboardLink = true,
@@ -108,7 +100,6 @@ export default function ProjectShell({
   const profilePath = `/${lang}/portal/profile`;
 
   const visibleSections = sections.filter((section) => {
-    if (section.id === "access") return canManage;
     if (section.id === "hours") return isAdmin;
     return true;
   });

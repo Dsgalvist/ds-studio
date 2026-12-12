@@ -1,29 +1,30 @@
-
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import {
   loadProjectWorkspace,
   type Props,
 } from "@/backend/projects/workspace";
 
-import AccessView from "@/frontend/components/portal/project/AccessView";
+export const instant = false;
 
-async function AccessContent({ params }: Props) {
-  // Establecer el contexto dinámico de la solicitud.
+async function AccessContent({
+  params,
+}: Props): Promise<never> {
   await connection();
 
-  // Cargar los datos y permisos desde Supabase.
-  const data = await loadProjectWorkspace({ params });
+  const data = await loadProjectWorkspace({
+    params,
+  });
 
-  // Seguridad: solo usuarios autorizados.
   if (!data.canManage) {
-    notFound();
+    return notFound();
   }
 
-  // Renderizar la interfaz de accesos.
-  return <AccessView data={data} />;
+  return redirect(
+    `/${data.lang}/portal/projects/${data.id}/members`,
+  );
 }
 
 export default function AccessPage({ params }: Props) {
@@ -35,7 +36,7 @@ export default function AccessPage({ params }: Props) {
             <div className="h-9 w-9 animate-spin rounded-full border-4 border-blue-600/20 border-t-blue-600" />
 
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Loading project access...
+              Loading project members...
             </p>
           </div>
         </div>
