@@ -26,9 +26,32 @@ import {
   ListTodo,
   AlertCircle,
   Bell,
-
   Timer,
 } from "lucide-react";
+
+type CompanyLogoRow = { id: string; logo_url: string | null };
+
+async function getCompanyLogoUrls(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  companies: readonly CompanyLogoRow[],
+): Promise<Map<string, string | null>> {
+  const entries = await Promise.all(companies.map(async (company) => {
+    const path = company.logo_url;
+    if (!path) return [company.id, null] as const;
+    const parts = path.split("/");
+    if (parts.length !== 2 || parts[0] !== company.id ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp)$/.test(parts[1])) {
+      return [company.id, null] as const;
+    }
+    try {
+      const result = await supabase.storage.from("ds-company-logos").createSignedUrl(path, 300);
+      return [company.id, result.error ? null : result.data?.signedUrl ?? null] as const;
+    } catch {
+      return [company.id, null] as const;
+    }
+  }));
+  return new Map(entries);
+}
 
 export const instant = false;
 
@@ -412,7 +435,7 @@ export default async function AdminDashboard({
 
     supabase
       .from("companies")
-      .select("id, name"),
+      .select("id, name, logo_url"),
 
     supabase.rpc("ds_get_my_finance_summary"),
 
@@ -455,6 +478,11 @@ export default async function AdminDashboard({
       company.id,
       company.name,
     ]),
+  );
+
+  const companyLogoUrls = await getCompanyLogoUrls(
+    supabase,
+    companies.filter((company) => projects.some((project) => project.company_id === company.id)),
   );
 
   // ========================================
@@ -761,6 +789,7 @@ export default async function AdminDashboard({
                   : "Studio management overview"}
               </p>
             </div>
+
           </div>
         </header>
 
@@ -848,6 +877,7 @@ export default async function AdminDashboard({
                       ) : (
                         projects.map((project) => {
                           const status = STATUS[project.status];
+                          const companyName = companyNames.get(project.company_id) ?? (es ? "Empresa" : "Company");
 
                           return (
                             <Link
@@ -855,25 +885,21 @@ export default async function AdminDashboard({
                               href={`/${lang}/portal/projects/${project.id}`}
                               className="group flex items-start gap-3 rounded-xl px-3 py-4 transition hover:bg-slate-50 dark:hover:bg-white/5"
                             >
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 font-semibold text-blue-600 dark:bg-blue-500/15">
-                                {project.name
-                                  .charAt(0)
-                                  .toUpperCase()}
-                              </div>
+                              <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-blue-50 font-semibold text-blue-600 dark:bg-blue-500/15">
+                                {companyLogoUrls.get(project.company_id) ? (
+                                  <img src={companyLogoUrls.get(project.company_id)!} alt={companyName} className="block h-full w-full object-contain bg-white p-1" />
+                                ) : (
+                                  companyName.trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase()
+                                )}
+                              </span>
 
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold">
-                                  {project.name}
+                                <p className="flex min-w-0 items-center gap-1 text-sm font-semibold" title={`${companyName} · ${project.currency}`}>
+                                  <span className="min-w-0 truncate">{companyName}</span>
+                                  <span className="shrink-0">· {project.currency}</span>
                                 </p>
-
-                                <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-                                  {companyNames.get(
-                                    project.company_id,
-                                  ) ?? "—"}
-
-                                  {" · "}
-
-                                  {project.currency}
+                                <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" title={project.service_type}>
+                                  {project.service_type}
                                 </p>
 
                                 <span
@@ -1425,7 +1451,7 @@ export default async function AdminDashboard({
                         .map((delivery) => (
                           <Link
                             key={delivery.delivery_id}
-                            href={`/${lang}/portal/projects/${delivery.project_id}/deliveries`}
+                            href={`/${lang}/portal/projects/${delivery.project_id}`}
                             className="group flex items-center gap-4 py-5"
                           >
                             <div
