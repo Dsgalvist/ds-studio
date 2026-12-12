@@ -33,12 +33,12 @@ async function getCompanyLogoUrls(
 }
 
 export const instant = false;
-type Props = { params: Promise<{lang:string}>; searchParams: Promise<{select?:string|string[]}> };
+type Props = { params: Promise<{lang:string}> };
 const labels: Record<string,[string,string]> = {lead:["Prospecto","Lead"],pending:["Pendiente","Pending"],active:["Activo","Active"],on_hold:["En pausa","On hold"],completed:["Completado","Completed"],cancelled:["Cancelado","Cancelled"]};
 export default function ClientDashboard(props:Props) {
   return <Suspense fallback={<div className="min-h-dvh bg-[#F3F5F7] dark:bg-[#0B1018]"/>}><Dashboard {...props}/></Suspense>;
 }
-async function Dashboard({params,searchParams}:Props) {
+async function Dashboard({params}:Props) {
   await connection();
   const {lang} = await params;
   if (!isLocale(lang)) redirect("/en/portal/login");
@@ -54,8 +54,7 @@ async function Dashboard({params,searchParams}:Props) {
     supabase.from("projects").select("id, name, description, status, service_type, currency, company_id, created_at").order("created_at",{ascending:false}),
   ]);
   const projects = projectsResult.data ?? [];
-  const query = await searchParams;
-  if (!projectsResult.error && !profile.error && projects.length === 1 && query.select !== "1") redirect(`/${lang}/portal/projects/${projects[0].id}`);
+  if (!projectsResult.error && !profile.error && projects.length === 1) redirect(`/${lang}/portal/projects/${projects[0].id}`);
   const companyIds = [...new Set(projects.map(project => project.company_id))];
   const companiesResult = !projectsResult.error && !profile.error && companyIds.length > 0
     ? await supabase.from("companies").select("id, name, logo_url").in("id", companyIds)

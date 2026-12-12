@@ -4,6 +4,7 @@
 } from "react";
 
 import { connection } from "next/server";
+import { createClient } from "@/backend/supabase/server";
 
 import ProjectShell from "@/frontend/components/portal/project/ProjectShell";
 
@@ -50,11 +51,19 @@ async function ProjectLayoutContent({
     params,
   });
 
+  let showDashboardLink = true;
+  if (!data.isAdmin) {
+    const supabase = await createClient();
+    const { count, error } = await supabase.from("projects").select("id", { count: "exact", head: true });
+    showDashboardLink = Boolean(error) || count !== 1;
+  }
+
   return (
     <ProjectShell
       lang={data.lang}
       projectId={data.id}
-      projectName={data.project.name}
+      projectName={`${data.company?.name ?? (data.es ? "Empresa" : "Company")} · ${data.project.currency}`}
+      showDashboardLink={showDashboardLink}
       name={data.profile.full_name || "D/S Studio"}
       avatarUrl={data.profileAvatarUrl}
       isAdmin={data.isAdmin}

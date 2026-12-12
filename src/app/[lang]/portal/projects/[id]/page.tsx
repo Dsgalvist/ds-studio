@@ -144,21 +144,21 @@ async function OverviewContent({
 
       <section className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-600">
               D/S Studio · {es ? "Proyecto" : "Project"}
             </p>
 
-            <h1 className="mt-3 text-3xl font-bold tracking-tight">
-              {project.name}
+            <h1 className="mt-3 break-words text-3xl font-bold tracking-tight">
+              {company?.name ?? (es ? "Empresa" : "Company")} · {project.currency}
             </h1>
 
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              {company?.name ?? "—"}
-
-              {" · "}
-
+            <p className="mt-2 break-words text-sm text-blue-600 dark:text-blue-400">
               {project.service_type}
+            </p>
+
+            <p className="mt-3 break-words text-sm font-semibold">
+              {project.name}
             </p>
           </div>
 
@@ -235,9 +235,13 @@ async function OverviewContent({
               : "—"
           }
           description={
-            es
-              ? "Tareas completadas"
-              : "Completed tasks"
+            progressSummary
+              ? es
+                ? `${progressSummary.completed_tasks} de ${progressSummary.total_tasks} tareas completadas`
+                : `${progressSummary.completed_tasks} of ${progressSummary.total_tasks} tasks completed`
+              : es
+                ? "Progreso no disponible"
+                : "Progress unavailable"
           }
           icon={<CheckCircle2 className="h-5 w-5" />}
           accent="blue"

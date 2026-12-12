@@ -21,6 +21,7 @@ type Props = {
   canManage: boolean;
   notifications?: Notification[];
   showNotifications?: boolean;
+  showDashboardLink?: boolean;
   children: ReactNode;
 };
 
@@ -95,6 +96,7 @@ export default function ProjectShell({
   canManage,
   notifications = [],
   showNotifications = true,
+  showDashboardLink = true,
   children,
 }: Props) {
   const es = lang === "es";
@@ -102,7 +104,7 @@ export default function ProjectShell({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const basePath = `/${lang}/portal/projects/${projectId}`;
-  const dashboardPath = `/${lang}/portal/${isAdmin ? "admin" : "client"}/dashboard${isAdmin ? "" : "?select=1"}`;
+  const dashboardPath = `/${lang}/portal/${isAdmin ? "admin" : "client"}/dashboard`;
   const profilePath = `/${lang}/portal/profile`;
 
   const visibleSections = sections.filter((section) => {
@@ -195,7 +197,7 @@ export default function ProjectShell({
       <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col overflow-y-auto overscroll-contain [scrollbar-width:thin] border-r border-slate-200 bg-white px-3 py-3 dark:border-white/10 dark:bg-[#151E2B] md:flex lg:w-[250px] lg:px-4">
         <div className="shrink-0">
           <Link
-            href={dashboardPath}
+            href={showDashboardLink ? dashboardPath : basePath}
             className="flex h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-2 font-bold text-white lg:justify-start"
           >
             <span>D/S</span>
@@ -232,6 +234,7 @@ export default function ProjectShell({
           ))}
         </nav>
 
+        {showDashboardLink && (
         <div className="shrink-0 border-t border-slate-200 pt-3 dark:border-white/10">
           <Link
             href={dashboardPath}
@@ -261,6 +264,8 @@ export default function ProjectShell({
             </span>
           </Link>
         </div>
+
+        )}
 
         <div className="mt-2 shrink-0 space-y-1 border-t border-slate-200 pt-2 dark:border-white/10">
           {showNotifications && (
@@ -304,6 +309,7 @@ export default function ProjectShell({
 
           <div className="flex shrink-0 items-center gap-1">
             {/* BACK TO DASHBOARD VISIBLE */}
+            {showDashboardLink && (
             <Link
               href={dashboardPath}
               title={
@@ -320,6 +326,8 @@ export default function ProjectShell({
             >
               <ArrowLeft size={20} />
             </Link>
+
+            )}
 
             {/* NOTIFICATIONS */}
             {showNotifications && (
