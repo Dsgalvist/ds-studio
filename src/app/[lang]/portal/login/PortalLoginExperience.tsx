@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { login } from "@/backend/auth/actions";
+import AuthTransition, { useAuthTransition } from "@/frontend/components/auth/AuthTransition";
 import { signup } from "@/backend/auth/signup";
 import { usePortalTheme } from "@/frontend/components/portal/PortalThemeProvider";
 
@@ -54,6 +55,7 @@ export default function PortalLoginExperience({
   registered = false,
 }: Props) {
   const es = lang === "es";
+  const auth = useAuthTransition("login", lang);
   const [dismissError, setDismissError] = useState(false);
   const messages: Record<string, [string, string]> = {
     invalid: ["Correo o contraseña incorrectos. Si solicitaste un cambio de correo, completa ambas confirmaciones.", "Incorrect email or password. If you requested an email change, complete both confirmations."],
@@ -68,7 +70,7 @@ export default function PortalLoginExperience({
     confirmation: ["Las contraseñas no coinciden.", "Passwords do not match."],
     auth: ["No pudimos completar la operación. Inténtalo de nuevo.", "Unable to complete the request. Try again."],
   };
-  const messageKey = errorCode === "signup" ? errorReason : errorCode;
+  const messageKey = auth.error ?? (errorCode === "signup" ? errorReason : errorCode);
   const errorMessage = (messageKey && Object.hasOwn(messages, messageKey) ? messages[messageKey] : messages.auth)[es ? 0 : 1];
 
   const { theme, toggleTheme, mounted } = usePortalTheme();
@@ -171,6 +173,8 @@ export default function PortalLoginExperience({
   };
 
   const changeMode = (next: "login" | "signup") => {
+    if (auth.busy) return;
+    auth.reset();
     setMode(next);
     setDismissError(true);
     setTouched({});
@@ -517,6 +521,7 @@ export default function PortalLoginExperience({
                     key={option}
                     type="button"
                     onClick={() => changeMode(option)}
+                    disabled={auth.busy}
                     aria-pressed={mode === option}
                     className={`rounded-lg px-3 py-3 text-sm font-semibold transition ${
                       mode === option
@@ -551,6 +556,15 @@ export default function PortalLoginExperience({
             {/* AUTH FORM */}
             <form
               action={mode === "login" ? login : signup}
+              aria-busy={auth.busy}
+              onSubmit={(event) => {
+                if (mode !== "login") return;
+                event.preventDefault();
+                if (auth.busy) return;
+                const form = new FormData(event.currentTarget);
+                setDismissError(true);
+                void auth.run(form);
+              }}
               className="mt-7 space-y-4"
             >
               <input
@@ -559,6 +573,7 @@ export default function PortalLoginExperience({
                 value={lang}
               />
 
+              <fieldset disabled={auth.busy} className="contents">
               {mode === "signup" && (
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -889,8 +904,10 @@ export default function PortalLoginExperience({
                 </p>
               )}
 
+              </fieldset>
+
               {/* AUTH ERROR */}
-              {errorCode && !dismissError && (
+              {(auth.error || (errorCode && !dismissError)) && (
                 <p
                   role="alert"
                   className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-400/30 dark:bg-red-500/10 dark:text-red-300"
@@ -903,17 +920,11 @@ export default function PortalLoginExperience({
               <button
                 type="submit"
                 disabled={
-                  mode === "signup" && !canSignup
+                  auth.busy || (mode === "signup" && !canSignup)
                 }
-                className="mt-3 flex h-[60px] w-full items-center justify-center rounded-full bg-blue-600 text-base font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className={`mt-3 flex h-[60px] w-full items-center justify-center rounded-full text-base font-semibold text-white transition-colors duration-300 disabled:cursor-not-allowed ${mode === "login" && auth.phase === "success" ? "bg-emerald-600" : mode === "login" && auth.phase === "error" ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"} ${mode === "signup" && !canSignup ? "opacity-50" : ""}`}
               >
-                {mode === "login"
-                  ? es
-                    ? "Iniciar sesión"
-                    : "Sign in"
-                  : es
-                    ? "Crear mi cuenta"
-                    : "Create my account"}
+                {mode === "login" ? <AuthTransition phase={auth.phase} operation="login" lang={lang} /> : es ? "Crear mi cuenta" : "Create my account"}
               </button>
             </form>
 

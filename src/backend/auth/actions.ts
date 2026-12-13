@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/backend/supabase/server";
 import { isLocale } from "@/shared/i18n/config";
 
-export async function login(formData: FormData) {
+type AuthResult =
+  | { ok: true; destination: string }
+  | { ok: false; error: string };
+
+export async function loginResult(formData: FormData): Promise<AuthResult> {
   const requestedLocale = String(formData.get("locale") ?? "en");
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-
-  const loginUrl = `/${locale}/portal/login`;
 
   const email = String(formData.get("email") ?? "")
     .trim()
@@ -17,7 +19,7 @@ export async function login(formData: FormData) {
   const password = String(formData.get("password") ?? "");
 
   if (!email || !password) {
-    redirect(`${loginUrl}?error=invalid`);
+    return { ok: false, error: "invalid" };
   }
 
   const supabase = await createClient();
@@ -36,7 +38,7 @@ export async function login(formData: FormData) {
           : loginError.code === "invalid_credentials"
             ? "invalid"
             : "auth";
-    redirect(`${loginUrl}?error=${reason}`);
+    return { ok: false, error: reason };
   }
 
   const {
@@ -46,7 +48,7 @@ export async function login(formData: FormData) {
 
   if (userError || !user) {
     await supabase.auth.signOut();
-    redirect(`${loginUrl}?error=invalid`);
+    return { ok: false, error: "invalid" };
   }
 
   const { data: verified, error: verificationError } = await supabase.rpc(
@@ -55,7 +57,7 @@ export async function login(formData: FormData) {
 
   if (verificationError || verified !== true) {
     await supabase.auth.signOut();
-    redirect(`${loginUrl}?error=access`);
+    return { ok: false, error: "access" };
   }
 
   const { data: role, error: roleError } =
@@ -63,17 +65,17 @@ export async function login(formData: FormData) {
 
   if (roleError || (role !== "admin" && role !== "client")) {
     await supabase.auth.signOut();
-    redirect(`${loginUrl}?error=access`);
+    return { ok: false, error: "access" };
   }
 
   if (role === "admin") {
-    redirect(`/${locale}/portal/admin/dashboard`);
+    return { ok: true, destination: `/${locale}/portal/admin/dashboard` };
   }
 
-  redirect(`/${locale}/portal/client/dashboard`);
+  return { ok: true, destination: `/${locale}/portal/client/dashboard` };
 }
 
-export async function logout(formData: FormData) {
+export async function logoutResult(formData: FormData): Promise<AuthResult> {
   const requestedLocale = String(formData.get("locale") ?? "en");
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
 
@@ -84,8 +86,27 @@ export async function logout(formData: FormData) {
   });
 
   if (error) {
-    throw new Error("Unable to sign out.");
+    return { ok: false, error: "auth" };
   }
 
-  redirect(`/${locale}/portal/login`);
+  return { ok: true, destination: `/${locale}/portal/login` };
+}
+
+// Preserve the original server-action entry points for existing callers.
+export async function login(formData: FormData) {
+  const result = await loginResult(formData);
+  const locale = isLocale(String(formData.get("locale")))
+    ? String(formData.get("locale"))
+    : "en";
+  if (!result.ok)
+    redirect(
+      `/${locale}/portal/login?error=${encodeURIComponent(result.error)}`,
+    );
+  redirect(result.destination);
+}
+
+export async function logout(formData: FormData) {
+  const result = await logoutResult(formData);
+  if (!result.ok) throw new Error("Unable to sign out.");
+  redirect(result.destination);
 }
